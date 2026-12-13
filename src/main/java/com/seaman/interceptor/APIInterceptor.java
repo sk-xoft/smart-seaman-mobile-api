@@ -2,6 +2,7 @@ package com.seaman.interceptor;
 
 import com.seaman.constant.AppStatus;
 import com.seaman.constant.AppSys;
+import com.seaman.constant.Routes;
 import com.seaman.exception.BusinessException;
 import com.seaman.exception.MissingParameterException;
 import com.seaman.utils.HttpsUtils;
@@ -47,6 +48,12 @@ public class APIInterceptor implements HandlerInterceptor {
 
         // Set Language is default EN
         request.setAttribute(AppSys.LANGUAGE,  request.getHeader(AppSys.HEADER_ACCEPT_LANGUAGE) == null ? AppSys.LANG_EN : request.getHeader(AppSys.HEADER_ACCEPT_LANGUAGE));
+
+        // Email confirmation is opened in a browser without mobile app headers.
+        if ("GET".equals(request.getMethod())
+                && (Routes.VERSION + Routes.ACTIVATE_USER).equals(request.getServletPath())) {
+            return true;
+        }
 
         // Validate Header
         String language = request.getHeader(AppSys.HEADER_ACCEPT_LANGUAGE);

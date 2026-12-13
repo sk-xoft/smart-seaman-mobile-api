@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import javax.mail.internet.InternetAddress;
 import javax.mail.internet.MimeMessage;
@@ -56,7 +57,9 @@ public class EmailService {
 
         // Set user mobile uuid
         String fullLink = linkRegister + "/?uid=" + uuid;
-        body.append(AppSys.REGISTER_BODY_EMAIL_ROW_3.replace("{link_register}", fullLink));
+        body.append("<br/><a href=\"")
+                .append(HtmlUtils.htmlEscape(fullLink))
+                .append("\" style=\"display:inline-block;padding:12px 20px;background-color:#1769aa;color:#ffffff;text-decoration:none;border-radius:4px;\">Confirm Register</a>");
 
         model.setMsgBody(body.toString());
         model.setRecipient(toEmail);
