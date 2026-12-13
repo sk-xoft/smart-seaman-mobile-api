@@ -48,7 +48,7 @@ public class AppSys {
     /** For mobile register **/
     public static final String TITLE_EMAIL_REGISTER = "กรุณายืนยันอีเมลเพื่อเข้าสู่ระบบ Smart Seaman";
     public static final String REGISTER_BODY_EMAIL_ROW_1 = "ขอต้อนรับ คุณ {full_name} เข้าสู่แอปพลิเคชั่น Smart Seaman";
-    public static final String REGISTER_BODY_EMAIL_ROW_2 = "<br/>การลงทะเบียนใกล้เสร็จสมบูรณ์ กรุณาคลิกลิงก์เพื่อยืนยันอีเมล ";
+    public static final String REGISTER_BODY_EMAIL_ROW_2 = "<br/>กรุณากดปุ่มด้านล่างเพื่อยืนยันอีเมลของคุณ";
     public static final String REGISTER_BODY_EMAIL_ROW_3 = "<br/>{link_register}";
 
 

@@ -57,9 +57,9 @@ public class EmailService {
 
         // Set user mobile uuid
         String fullLink = linkRegister + "/?uid=" + uuid;
-        body.append("<br/><a href=\"")
+        body.append("<br/><br/><a href=\"")
                 .append(HtmlUtils.htmlEscape(fullLink))
-                .append("\" style=\"display:inline-block;padding:12px 20px;background-color:#1769aa;color:#ffffff;text-decoration:none;border-radius:4px;\">Confirm Register</a>");
+                .append("\" style=\"display:inline-block;padding:12px 20px;background-color:#1769aa;color:#ffffff;text-decoration:none;border-radius:4px;\">ยืนยันอีเมลของคุณ</a>");
 
         model.setMsgBody(body.toString());
         model.setRecipient(toEmail);
