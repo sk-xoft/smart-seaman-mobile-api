@@ -18,7 +18,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import java.util.Collections;
+import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
@@ -37,6 +37,7 @@ public class SecurityConfiguration extends WebSecurityConfigurerAdapter {
             "/v1/login",
             "/v1/register",
             "/v1/refresh-token",
+            "/v1/activate-user",
             "/v1/activate-user/**",
             "/v1/reset-password",
             "/v1/activate-forgot-password",
@@ -54,7 +55,7 @@ public class SecurityConfiguration extends WebSecurityConfigurerAdapter {
         http.cors(config -> {
             CorsConfiguration cors = new CorsConfiguration();
             cors.setAllowCredentials(true);
-            cors.setAllowedOriginPatterns(Collections.singletonList("http://*"));
+            cors.setAllowedOriginPatterns(Arrays.asList("http://*", "https://mobile.smartseaman.com"));
             cors.addAllowedHeader("*");
             cors.addAllowedMethod("GET");
             cors.addAllowedMethod("POST");
