@@ -45,8 +45,41 @@ public class OmisePaymentClient {
     @Value("${omise.secret-key:}")
     private String secretKey;
 
+    @Value("${omise.qr-expire-minutes:15}")
+    private long qrExpireMinutes = 15;
+    private volatile long authUnavailableUntil;
+
+    public void checkAvailable() {
+        if (secretKey == null || secretKey.trim().isEmpty() || System.currentTimeMillis() < authUnavailableUntil) {
+            throw new BusinessException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_UNAVAILABLE", "Omise");
+        }
+    }
+
+    public void checkAuthenticationState() {
+        if (authUnavailableUntil != 0) {
+            throw new BusinessException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_UNAVAILABLE", "Omise");
+        }
+    }
+
+    public boolean isChargeExpired(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        try {
+            return objectMapper.readTree(raw).path("expired").asBoolean(false);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
     public OmiseChargeResponse createCharge(BigDecimal amount, String requestNo,
                                             DocumentRenewalPaymentRequest request) {
+        return createCharge(amount, requestNo, request, null);
+    }
+
+    public OmiseChargeResponse createCharge(BigDecimal amount, String requestNo,
+                                            DocumentRenewalPaymentRequest request, String reference) {
+        checkAvailable();
         requireSecretKey();
         String url = apiUrl + "/charges";
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
@@ -56,6 +89,13 @@ public class OmisePaymentClient {
         form.add("metadata[request_no]", requestNo);
         form.add("metadata[idempotency_key]", request.getIdempotencyKey());
         form.add("source[type]", request.getPaymentMethod());
+        if (reference != null) {
+            form.add("ref_id", reference);
+            form.add("metadata[payment_attempt_id]", reference);
+            if ("promptpay".equals(request.getPaymentMethod())) {
+                form.add("expires_at", Instant.now().plusSeconds(qrExpireMinutes * 60).toString());
+            }
+        }
         if (request.getPlatformType() != null && !request.getPlatformType().trim().isEmpty()) {
             form.add("source[platform_type]", request.getPlatformType().trim());
         }
@@ -63,7 +103,7 @@ public class OmisePaymentClient {
             form.add("return_uri", request.getReturnUri().trim());
         }
         HttpHeaders headers = headers();
-        headers.set("Idempotency-Key", request.getIdempotencyKey());
+        headers.set("Idempotency-Key", reference == null ? request.getIdempotencyKey() : reference);
         try {
             log.info("Omise create charge request: url={}, headers={}, body={}, secretKeyType={}, secretKeyLength={}",
                     url, safeHeaders(headers), form, secretKeyType(), secretKey.trim().length());
@@ -72,8 +112,13 @@ public class OmisePaymentClient {
             log.info("Omise create charge response: requestNo={}, chargeId={}, status={}, livemode={}, body={}",
                     requestNo, text(response, "id"), text(response, "status"), bool(response, "livemode"),
                     safeJson(response));
+            authUnavailableUntil = 0;
             return mapCharge(response);
         } catch (HttpStatusCodeException ex) {
+            if (ex.getRawStatusCode() == 401 || ex.getRawStatusCode() == 403) {
+                authUnavailableUntil = System.currentTimeMillis() + 30000;
+                checkAvailable();
+            }
             String errorCode = omiseErrorCode(ex);
             log.warn("Omise create charge failed: url={}, requestNo={}, status={}, code={}, message={}, responseBody={}",
                     url, requestNo, ex.getRawStatusCode(), errorCode, omiseErrorMessage(ex),
@@ -91,7 +136,62 @@ public class OmisePaymentClient {
         }
     }
 
+    public boolean matchesCharge(OmiseChargeResponse charge, BigDecimal amount, String reference, String requestNo) {
+        JsonNode raw = charge.getRaw();
+        if (raw == null || charge.getId() == null || charge.getId().isEmpty()) {
+            return false;
+        }
+        String actualReference = raw.path("ref_id").asText("");
+        if (actualReference.isEmpty()) {
+            actualReference = raw.path("metadata").path("payment_attempt_id").asText("");
+        }
+        String actualRequest = raw.path("metadata").path("request_no").asText("");
+        return raw.path("amount").isIntegralNumber()
+                && raw.path("amount").decimalValue().compareTo(amount.movePointRight(2)) == 0
+                && "THB".equalsIgnoreCase(raw.path("currency").asText())
+                && raw.path("livemode").isBoolean()
+                && raw.path("livemode").asBoolean() == secretKey.trim().startsWith("skey_live_")
+                && (reference == null || reference.equals(actualReference))
+                && (actualRequest.isEmpty() || requestNo.equals(actualRequest));
+    }
+
+    public OmiseChargeResponse findCharge(String reference, Date createdAt) {
+        checkAvailable();
+        requireSecretKey();
+        for (int offset = 0; offset < 2000; offset += 20) {
+            String url = apiUrl + "/charges?from={from}&to={to}&limit=20&offset={offset}&order=chronological";
+            JsonNode result;
+            try {
+                result = restTemplate.exchange(url, HttpMethod.GET,
+                        new HttpEntity<>(headers()), JsonNode.class,
+                        createdAt.toInstant().minusSeconds(60).toString(),
+                        createdAt.toInstant().plusSeconds(300).toString(), offset).getBody();
+                authUnavailableUntil = 0;
+            } catch (HttpStatusCodeException ex) {
+                if (ex.getRawStatusCode() == 401 || ex.getRawStatusCode() == 403) {
+                    authUnavailableUntil = System.currentTimeMillis() + 30000;
+                    checkAvailable();
+                }
+                throw new BusinessException(AppStatus.EXCEPTION_TECHNICAL, "omiseChargeSearch");
+            }
+            if (result == null || !result.path("data").isArray()) {
+                throw new BusinessException(AppStatus.EXCEPTION_TECHNICAL, "omiseChargeSearch");
+            }
+            for (JsonNode charge : result.path("data")) {
+                if (reference.equals(charge.path("ref_id").asText())
+                        || reference.equals(charge.path("metadata").path("payment_attempt_id").asText())) {
+                    return mapCharge(charge);
+                }
+            }
+            if (result.path("data").size() < 20) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     public OmiseChargeResponse retrieveCharge(String chargeId) {
+        checkAvailable();
         requireSecretKey();
         String url = apiUrl + "/charges/" + chargeId;
         HttpHeaders headers = headers();
@@ -107,8 +207,13 @@ public class OmisePaymentClient {
             log.info("Omise retrieve charge response: chargeId={}, httpStatus={}, status={}, livemode={}, body={}",
                     chargeId, response.getStatusCodeValue(), text(body, "status"), bool(body, "livemode"),
                     safeJson(body));
+            authUnavailableUntil = 0;
             return mapCharge(body);
         } catch (HttpStatusCodeException ex) {
+            if (ex.getRawStatusCode() == 401 || ex.getRawStatusCode() == 403) {
+                authUnavailableUntil = System.currentTimeMillis() + 30000;
+                checkAvailable();
+            }
             String errorCode = omiseErrorCode(ex);
             log.warn("Omise retrieve charge failed: url={}, chargeId={}, status={}, code={}, message={}, responseBody={}",
                     url, chargeId, ex.getRawStatusCode(), errorCode, omiseErrorMessage(ex),
@@ -134,7 +239,7 @@ public class OmisePaymentClient {
         }
         OmiseChargeResponse response = new OmiseChargeResponse();
         response.setId(text(charge, "id"));
-        response.setStatus(text(charge, "status"));
+        response.setStatus(charge.path("expired").asBoolean(false) && !"successful".equals(text(charge, "status")) ? "expired" : text(charge, "status"));
         response.setAuthorizeUri(text(charge, "authorize_uri"));
         response.setReturnUri(text(charge, "return_uri"));
         response.setFailureCode(text(charge, "failure_code"));
@@ -143,7 +248,9 @@ public class OmisePaymentClient {
         response.setExpiresAt(date(charge, "expires_at"));
         response.setPaidAt(date(charge, "paid_at"));
         JsonNode transaction = charge.get("transaction");
-        if (transaction != null && transaction.hasNonNull("id")) {
+        if (transaction != null && transaction.isTextual()) {
+            response.setTransactionId(transaction.asText());
+        } else if (transaction != null && transaction.hasNonNull("id")) {
             response.setTransactionId(transaction.get("id").asText());
         }
         JsonNode source = charge.get("source");

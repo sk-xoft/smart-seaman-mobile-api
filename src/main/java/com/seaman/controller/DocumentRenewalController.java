@@ -11,6 +11,7 @@ import com.seaman.model.response.DocumentRequestItemUploadResponse;
 import com.seaman.model.response.DocumentRenewalResubmitResponse;
 import com.seaman.model.response.PageDocumentRenewalResponse;
 import com.seaman.model.response.DocumentRenewalTimelineResponse;
+import com.seaman.model.response.DocumentRenewalTimelineStatusResponse;
 import com.seaman.model.response.DocumentRenewalStageResponse;
 import com.seaman.model.response.DocumentRenewalDetailResponse;
 import com.seaman.model.response.DocumentRenewalDetailItemResponse;
@@ -133,6 +134,13 @@ public class DocumentRenewalController extends BaseController {
         return ok(success(request, paymentService.create(requestId, input)));
     }
 
+    @Operation(summary = "Get the latest payment for a renewal request")
+    @GetMapping(Routes.DOCUMENT_RENEWAL_PAYMENTS)
+    public ResponseEntity<SuccessResponse<DocumentRenewalPaymentResponse>> currentPayment(
+            HttpServletRequest request, @PathVariable String requestId) {
+        return ok(success(request, paymentService.current(requestId)));
+    }
+
     @Operation(summary = "Get a renewal payment status")
     @GetMapping(Routes.DOCUMENT_RENEWAL_PAYMENT)
     public ResponseEntity<SuccessResponse<DocumentRenewalPaymentResponse>> paymentStatus(
@@ -154,6 +162,14 @@ public class DocumentRenewalController extends BaseController {
     public ResponseEntity<SuccessResponse<DocumentRenewalTimelineResponse>> timeline(
             HttpServletRequest request, @PathVariable String requestNo) {
         return ok(success(request, timelineService.timeline(requestNo)));
+    }
+
+    @Operation(summary = "Get the latest timeline event and documents for a mobile renewal stage")
+    @GetMapping(Routes.DOCUMENT_RENEWAL_TIMELINE_STATUS)
+    public ResponseEntity<SuccessResponse<DocumentRenewalTimelineStatusResponse>> timelineStatus(
+            HttpServletRequest request, @PathVariable String requestNo,
+            @PathVariable String documentMobileStatusCode) {
+        return ok(success(request, timelineService.timelineStatus(requestNo, documentMobileStatusCode)));
     }
 
     @Operation(summary = "Get the current user's document renewal stage progress")

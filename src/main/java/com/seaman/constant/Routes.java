@@ -95,6 +95,7 @@ public class Routes {
     public static final String DOCUMENT_RENEWAL_PRICES = "/document-renewals/prices";
     public static final String DOCUMENT_RENEWALS_MY = "/document-renewals/my";
     public static final String DOCUMENT_RENEWAL_DETAIL = "/document-renewals/{requestNo}";
+    public static final String DOCUMENT_RENEWAL_TIMELINE_STATUS = "/document-renewals/{requestNo}/timeline/{documentMobileStatusCode}/status";
     public static final String DOCUMENT_RENEWAL_TIMELINE = "/document-renewals/{requestNo}/timeline";
     public static final String DOCUMENT_RENEWAL_STAGE = "/document-renewals/{requestNo}/stage";
     public static final String DOCUMENT_RENEWAL_ITEM_PREVIEW_BY_QUERY = "/document-renewals/items/preview";

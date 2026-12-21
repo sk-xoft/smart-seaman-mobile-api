@@ -5,6 +5,8 @@ import com.seaman.entity.DocumentRenewalRequestEntity;
 import com.seaman.entity.DocumentRenewalStatusEntity;
 import com.seaman.entity.UsersEntity;
 import com.seaman.exception.BusinessException;
+import com.seaman.exception.DocumentRenewalStageException;
+import org.springframework.http.HttpStatus;
 import com.seaman.model.response.DocumentRenewalMobileStatusResponse;
 import com.seaman.model.response.DocumentRenewalStageItemResponse;
 import com.seaman.model.response.DocumentRenewalStageResponse;
@@ -31,16 +33,35 @@ public class DocumentRenewalStageService {
     private final HttpServletRequest httpServletRequest;
 
     public DocumentRenewalStageResponse stage(String requestNoInput) {
+        try {
+            return loadStage(requestNoInput);
+        } catch (org.springframework.dao.DataAccessException ex) {
+            throw new DocumentRenewalStageException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    AppStatus.EXCEPTION_TECHNICAL, "Technical exception");
+        }
+    }
+
+    private DocumentRenewalStageResponse loadStage(String requestNoInput) {
         String requestNo = normalizeRequestNo(requestNoInput);
         String userUuid = currentUserUuid();
-        DocumentRenewalRequestEntity request =
-                foundationRepository.findOwnedRequestByNo(requestNo, userUuid);
+        DocumentRenewalRequestEntity request;
+        try {
+            request = foundationRepository.findOwnedRequestByNo(requestNo, userUuid);
+        } catch (BusinessException ex) {
+            if (AppStatus.DATA_NOT_FOUND.equals(ex.getCode())) {
+                throw new DocumentRenewalStageException(HttpStatus.BAD_REQUEST, AppStatus.DATA_NOT_FOUND, "data");
+            }
+            throw ex;
+        }
+        if (request.getStatusCode() == null || request.getStatusCode().isEmpty()) {
+            throw new DocumentRenewalStageException(HttpStatus.BAD_REQUEST, AppStatus.EXCEPTION_TECHNICAL, "documentRenewalStatus");
+        }
 
         DocumentRenewalSummaryStatusResponse currentStatus = status(request);
         Integer currentStep = currentStatus.getStep();
 
         DocumentRenewalStageResponse response = new DocumentRenewalStageResponse();
-        response.setRequestNo(requestNo);
+        response.setRequestNo(request.getRequestNo());
         response.setCurrentStatus(currentStatus);
         response.setStages(stages(currentStep));
         return response;
@@ -57,7 +78,7 @@ public class DocumentRenewalStageService {
         for (int step = 1; step <= LADDER_SIZE; step++) {
             DocumentRenewalStatusEntity row = ladder.get(step);
             if (row == null) {
-                throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "documentRenewalStageLadder");
+                throw new DocumentRenewalStageException(HttpStatus.BAD_REQUEST, AppStatus.EXCEPTION_TECHNICAL, "documentRenewalStageLadder");
             }
             result.add(stageItem(row, step, currentStep));
         }
@@ -69,8 +90,8 @@ public class DocumentRenewalStageService {
         DocumentRenewalStageItemResponse item = new DocumentRenewalStageItemResponse();
         item.setStep(step);
         item.setDocumentMobileStatusCode(row.getDocumentMobileStatusCode());
-        item.setNameTh(row.getDocumentMobileStatusNameTh());
-        item.setNameEn(row.getDocumentMobileStatusNameEn());
+        item.setNameTh(orEmpty(row.getDocumentMobileStatusNameTh()));
+        item.setNameEn(orEmpty(row.getDocumentMobileStatusNameEn()));
         item.setState(state(step, currentStep));
         return item;
     }
@@ -86,9 +107,9 @@ public class DocumentRenewalStageService {
         DocumentRenewalSummaryStatusResponse status = new DocumentRenewalSummaryStatusResponse();
         status.setId(request.getDocumentStatusId());
         status.setDocumentStatusCode(request.getStatusCode());
-        status.setNameTh(request.getStatusNameTh());
-        status.setNameEn(request.getStatusNameEn());
-        status.setCssColor(request.getStatusCssColor());
+        status.setNameTh(orEmpty(request.getStatusNameTh()));
+        status.setNameEn(orEmpty(request.getStatusNameEn()));
+        status.setCssColor(orEmpty(request.getStatusCssColor()));
         status.setMobileStatus(mobileStatus(
                 request.getDocumentMobileStatusCode(),
                 request.getDocumentMobileStatusNameTh(),
@@ -105,10 +126,14 @@ public class DocumentRenewalStageService {
         DocumentRenewalMobileStatusResponse response =
                 new DocumentRenewalMobileStatusResponse();
         response.setDocumentMobileStatusCode(code);
-        response.setNameTh(nameTh);
-        response.setNameEn(nameEn);
+        response.setNameTh(orEmpty(nameTh));
+        response.setNameEn(orEmpty(nameEn));
         response.setStep(step);
         return response;
+    }
+
+    private String orEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     private Integer progressStep(String code) {
@@ -131,7 +156,7 @@ public class DocumentRenewalStageService {
     private String normalizeRequestNo(String value) {
         if (value == null || value.trim().isEmpty() || value.trim().length() > 20
                 || !value.trim().matches("[A-Za-z0-9_-]+")) {
-            throw new BusinessException(AppStatus.INVALID_FORMAT, "requestNo");
+            throw new DocumentRenewalStageException(HttpStatus.BAD_REQUEST, AppStatus.INVALID_FORMAT, "requestNo");
         }
         return value.trim().toUpperCase(Locale.ROOT);
     }

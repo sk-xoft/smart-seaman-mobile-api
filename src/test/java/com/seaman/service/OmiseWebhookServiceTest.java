@@ -14,6 +14,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
 class OmiseWebhookServiceTest {
@@ -27,9 +28,8 @@ class OmiseWebhookServiceTest {
         Environment environment = mock(Environment.class);
         when(environment.getActiveProfiles()).thenReturn(new String[0]);
         DocumentRenewalPaymentService paymentService =
-                new DocumentRenewalPaymentService(null, null, null, null);
-        OmiseWebhookService service = new OmiseWebhookService(
-                new ObjectMapper(), omise, paymentService, payments, foundation, publisher, environment);
+                mock(DocumentRenewalPaymentService.class);
+        OmiseWebhookService service = new OmiseWebhookService(new ObjectMapper(), omise, paymentService);
         OmiseChargeResponse charge = new OmiseChargeResponse();
         charge.setId("chrg_test_1");
         charge.setStatus("successful");
@@ -53,13 +53,7 @@ class OmiseWebhookServiceTest {
         service.handle("{\"key\":\"charge.complete\",\"data\":{\"id\":\"chrg_test_1\"}}",
                 null, null);
 
-        verify(payments).updateFromProvider(argThat(updated -> "SUCCESS".equals(updated.getStatus())));
-        verify(foundation).updateStatus("request-id", "payment-status-id", "review-status-id");
-        verify(foundation).appendTransaction("request-id", DocumentRenewalAction.PAYMENT_SUCCESS,
-                DocumentRenewalStatus.PAYMENT_PENDING,
-                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW,
-                "Payment succeeded by Omise webhook", null);
-        verify(publisher).publishEvent(any(DocumentRenewalPaymentSucceededEvent.class));
+        verify(paymentService).reconcileWebhook(charge);
     }
 
     @Test
@@ -71,9 +65,8 @@ class OmiseWebhookServiceTest {
         Environment environment = mock(Environment.class);
         when(environment.getActiveProfiles()).thenReturn(new String[0]);
         DocumentRenewalPaymentService paymentService =
-                new DocumentRenewalPaymentService(null, null, null, null);
-        OmiseWebhookService service = new OmiseWebhookService(
-                new ObjectMapper(), omise, paymentService, payments, foundation, publisher, environment);
+                mock(DocumentRenewalPaymentService.class);
+        OmiseWebhookService service = new OmiseWebhookService(new ObjectMapper(), omise, paymentService);
         OmiseChargeResponse charge = new OmiseChargeResponse();
         charge.setId("chrg_test_1");
         charge.setStatus("successful");
@@ -92,15 +85,11 @@ class OmiseWebhookServiceTest {
         service.handle("{\"key\":\"charge.complete\",\"data\":{\"id\":\"chrg_test_1\"}}",
                 null, null);
 
-        verify(payments).updateFromProvider(argThat(updated -> "SUCCESS".equals(updated.getStatus())));
-        verify(foundation, never()).findActiveStatusId(any());
-        verify(foundation, never()).updateStatus(anyString(), anyString(), anyString());
-        verify(foundation, never()).appendTransaction(anyString(), any(), any(), any(), anyString(), any());
-        verifyNoInteractions(publisher);
+        verify(paymentService).reconcileWebhook(charge);
     }
 
     @Test
-    void missingWebhookSecretFailsClosedInProd() {
+    void missingWebhookSecretIsAcceptedAsInGo() {
         OmisePaymentClient omise = mock(OmisePaymentClient.class);
         DocumentRenewalPaymentRepository payments = mock(DocumentRenewalPaymentRepository.class);
         DocumentRenewalFoundationRepository foundation = mock(DocumentRenewalFoundationRepository.class);
@@ -108,19 +97,16 @@ class OmiseWebhookServiceTest {
         Environment environment = mock(Environment.class);
         when(environment.getActiveProfiles()).thenReturn(new String[]{"prod"});
         DocumentRenewalPaymentService paymentService =
-                new DocumentRenewalPaymentService(null, null, null, null);
-        OmiseWebhookService service = new OmiseWebhookService(
-                new ObjectMapper(), omise, paymentService, payments, foundation, publisher, environment);
+                mock(DocumentRenewalPaymentService.class);
+        OmiseWebhookService service = new OmiseWebhookService(new ObjectMapper(), omise, paymentService);
 
-        assertThrows(RuntimeException.class, () -> service.handle(
-                "{\"key\":\"charge.complete\",\"data\":{\"id\":\"chrg_test_1\"}}",
-                null, null));
+        service.handle("{\"key\":\"other.event\"}", null, null);
 
         verifyNoInteractions(omise, payments, foundation, publisher);
     }
 
     @Test
-    void ignoredWebhookEventDoesNotRequireHttpSignatureHeaders() {
+    void invalidJsonIsBadRequest() {
         OmisePaymentClient omise = mock(OmisePaymentClient.class);
         DocumentRenewalPaymentRepository payments = mock(DocumentRenewalPaymentRepository.class);
         DocumentRenewalFoundationRepository foundation = mock(DocumentRenewalFoundationRepository.class);
@@ -128,13 +114,42 @@ class OmiseWebhookServiceTest {
         Environment environment = mock(Environment.class);
         when(environment.getActiveProfiles()).thenReturn(new String[]{"prod"});
         DocumentRenewalPaymentService paymentService =
-                new DocumentRenewalPaymentService(null, null, null, null);
-        OmiseWebhookService service = new OmiseWebhookService(
-                new ObjectMapper(), omise, paymentService, payments, foundation, publisher, environment);
+                mock(DocumentRenewalPaymentService.class);
+        OmiseWebhookService service = new OmiseWebhookService(new ObjectMapper(), omise, paymentService);
 
-        service.handle("{\"key\":\"charge.create\",\"data\":{\"id\":\"chrg_test_1\"}}",
-                null, null);
+        OmiseWebhookService.WebhookFailure failure = assertThrows(OmiseWebhookService.WebhookFailure.class,
+                () -> service.handle("not-json", null, null));
+        org.junit.jupiter.api.Assertions.assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, failure.getStatus());
 
         verifyNoInteractions(omise, payments, foundation, publisher);
+    }
+
+    @Test
+    void configuredPlainTextSecretRequiresValidSignature() throws Exception {
+        OmisePaymentClient omise = mock(OmisePaymentClient.class);
+        DocumentRenewalPaymentService paymentService = mock(DocumentRenewalPaymentService.class);
+        OmiseWebhookService service = new OmiseWebhookService(new ObjectMapper(), omise, paymentService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "webhookSecret", "plain-secret!");
+        String body = "{\"key\":\"other.event\"}";
+        OmiseWebhookService.WebhookFailure failure = assertThrows(OmiseWebhookService.WebhookFailure.class,
+                () -> service.handle(body, null, null));
+        assertEquals(org.springframework.http.HttpStatus.UNAUTHORIZED, failure.getStatus());
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec("plain-secret!".getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+        StringBuilder signature = new StringBuilder();
+        for (byte value : mac.doFinal(("123." + body).getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            signature.append(String.format("%02x", value));
+        }
+        service.handle(body, signature.toString(), "123");
+        verifyNoInteractions(omise, paymentService);
+    }
+
+    @Test
+    void missingChargeIdReturnsServerErrorAsInGo() {
+        OmiseWebhookService service = new OmiseWebhookService(new ObjectMapper(),
+                mock(OmisePaymentClient.class), mock(DocumentRenewalPaymentService.class));
+        OmiseWebhookService.WebhookFailure failure = assertThrows(OmiseWebhookService.WebhookFailure.class,
+                () -> service.handle("{\"key\":\"charge.update\",\"data\":{}}", null, null));
+        assertEquals(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR, failure.getStatus());
     }
 }

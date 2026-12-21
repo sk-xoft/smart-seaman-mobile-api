@@ -1,0 +1,7 @@
+FROM maven:3.9.9-eclipse-temurin-17
+
+WORKDIR /workspace
+ENV TZ=Asia/Bangkok
+COPY scripts/docker-dev.sh /usr/local/bin/docker-dev.sh
+EXPOSE 8080
+ENTRYPOINT ["bash", "/usr/local/bin/docker-dev.sh"]

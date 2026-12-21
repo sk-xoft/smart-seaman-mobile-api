@@ -8,12 +8,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.javamail.JavaMailSender;
 
 import javax.mail.Session;
+import javax.mail.Multipart;
 import javax.mail.internet.MimeMessage;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -65,6 +67,23 @@ class EmailServiceTest {
 
         assertEquals("success", result);
         verify(javaMailSender).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void registrationEmailHasConfirmationButtonAndSpacing() throws Exception {
+        MimeMessage message = realMimeMessage();
+        when(javaMailSender.createMimeMessage()).thenReturn(message);
+
+        service.sendEmailRegister("Crew Member", "crew@example.com",
+                "https://app/confirm-register", "mobile-uuid");
+
+        Multipart outer = (Multipart) message.getContent();
+        Multipart inner = (Multipart) outer.getBodyPart(0).getContent();
+        String html = (String) inner.getBodyPart(0).getContent();
+        assertTrue(html.contains("กรุณากดปุ่มด้านล่างเพื่อยืนยันอีเมลของคุณ"));
+        assertTrue(html.contains("padding-top:24px"));
+        assertTrue(html.contains("href=\"https://app/confirm-register/?uid=mobile-uuid\""));
+        assertTrue(html.contains(">ยืนยันอีเมลของคุณ</a>"));
     }
 
     @Test

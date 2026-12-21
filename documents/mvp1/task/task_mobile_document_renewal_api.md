@@ -1105,6 +1105,110 @@ curl --request POST \
 
 ### MR-MOB-11: Get Payment Status And Webhook Transition
 
+Shared Go payment tables update (2026-12-22, focused tests pending).
+Java POST, GET current, GET transaction, webhook and reconciliation worker now
+use `mobile_payment_attempts` and `mobile_payment_request_state` from Go migration
+003. `m_payment_transaction` is the accounting ledger and is written only when a
+provider charge is verified. Both runtimes share the attempt UUID, provider
+reference, lowercase SHA-256 fingerprint of Go-compatible input JSON, satang
+amount, creation state, provider charge JSON, active/paid pointers, review flags,
+lease and retry schedule. Requests are locked before reservation, send and apply.
+A Java-only historical ledger row without a corresponding Go attempt blocks new
+charges with HTTP 409 `PAYMENT_RECONCILIATION_REQUIRED`, as in Go; reconcile or
+import such rows separately if present. Existing Go attempts are read directly.
+Soft delete checks blocking attempts and hard delete removes both shared state
+and attempt rows before the ledger. No Java-specific schema columns are required
+by the new payment implementation. Use the already-deployed Go schema; the old
+Java-only migration 90_18 is superseded. No database scripts executed here.
+
+Focused command: `./mvnw test -Dtest=DocumentRenewalPaymentServiceTest,DocumentRenewalPaymentRepositoryTest,OmisePaymentClientTest,OmiseWebhookServiceTest,DocumentRenewalDeleteServiceTest,DocumentRenewalHardDeleteServiceTest`.
+Added tests for Go fingerprint compatibility, shared reservation, lease ownership
+and unimported ledger protection. User will execute tests. Runtime coexistence
+and provider integration remain unverified.
+
+
+2026-12-22 error handling correction (focused tests pending). JWT parse errors
+retain HTTP 401 with MA00007 or MA00008. Downstream API errors propagate to the
+MVC exception handler. Unexpected database/technical exceptions return HTTP 500
+MA00013 (`Technical exception`) without exposing SQL or exception details. This
+corrects misleading JWT signature failures for payment queries. No schema change
+is required. Focused verification: `./mvnw test -Dtest=TokenFilterTest,ExceptionAdviceTest`.
+
+
+Transaction status Go compatibility update (focused tests passed 2026-12-19).
+`GET /v1/document-renewals/{requestId}/payments/{transactionId}` requires
+`Authorization: Bearer ${access_token}` and the owning user's request and
+charge transaction identifiers. A missing, unrelated, malformed or unowned
+identifier returns HTTP 404 `PAYMENT_NOT_FOUND` with description `Payment not found`.
+An inactive request owned by the caller returns the existing charge with
+`nextAction: CONTACT_SUPPORT` and suppressed payment URLs. An older attempt of
+an already paid request returns `COMPLETE` unless review is required. Polling
+reads the committed attempt under the reconciliation lease and returns the latest
+owned database state. Omise charge search authentication failures return HTTP 503
+`PAYMENT_UNAVAILABLE` with `Retry-After: 30`.
+The shared payment DTO omits empty optional fields, omits `providerSourceId`
+and `paidAt`, and formats `expiresAt` and `serverTime` as UTC RFC3339 strings
+with second precision, consistent with the Go response.
+
+```bash
+curl --request GET \
+  --url "${base_url}/v1/document-renewals/${request_id}/payments/${transaction_id}" \
+  --header "Authorization: Bearer ${access_token}"
+```
+
+Focused verification: `./mvnw -Dtest=DocumentRenewalPaymentServiceTest,DocumentRenewalPaymentRepositoryTest,OmisePaymentClientTest test`.
+User-run Surefire reports dated 2026-12-19 confirm all 19 focused tests passed (PaymentServiceTest 12, PaymentRepositoryTest 3, OmisePaymentClientTest 4), with no failures or errors.
+This historical compatibility update is superseded by the shared Go table implementation above.
+
+
+Payment reconciliation implementation (unit tests passed; database verification pending).
+
+- POST persists a RESERVED ledger row and original input fingerprint before contacting Omise. A database lease and atomic SENT transition authorize one provider POST. A lost response is recovered by looking up the internal UUID reference within the provider charge creation window. GET by request or transaction reconciles the owned payment. A scheduled worker checks up to 50 unresolved rows every 30 seconds.
+- Provider amount, currency, mode, reference and charge ID are checked before state updates. Late success or identity mismatch can require manual review (`CONTACT_SUPPORT`). All supported charge webhook events share the reconciliation logic.
+- Payment-specific errors include HTTP 409 `PAYMENT_IN_PROGRESS`, `PAYMENT_IDEMPOTENCY_CONFLICT`, `PAYMENT_REQUEST_NOT_PAYABLE`, `PAYMENT_RECONCILIATION_REQUIRED`, and `PAYMENT_ALREADY_PAID`, HTTP 400 `PAYMENT_DOCUMENTS_INCOMPLETE`, HTTP 404 `PAYMENT_NOT_FOUND`, and HTTP 503 `PAYMENT_UNAVAILABLE` with `Retry-After: 30`.
+- The previous Java-only ledger fields from migration 90_18 are superseded by the shared Go table implementation above.
+- Focused test classes: `DocumentRenewalPaymentServiceTest`, `OmisePaymentClientTest`, `OmiseWebhookServiceTest`. Run `./mvnw -Dtest=DocumentRenewalPaymentServiceTest,OmisePaymentClientTest,OmiseWebhookServiceTest test`. Latest user-run Surefire reports (2026-12-19) show 387 tests across 70 classes, 0 failures, 0 errors, 0 skipped. Payment-focused classes passed: `DocumentRenewalPaymentServiceTest` (10), `OmisePaymentClientTest` (3), `OmiseWebhookServiceTest` (4), `DocumentRenewalPaymentRequestValidationTest` (2). Database deployment remains unverified.
+
+Payment response compatibility progress (2026-12-19), unit tests passed.
+The existing POST and GET `/v1/document-renewals/{requestId}/payments` and
+GET `/v1/document-renewals/{requestId}/payments/{transactionId}` responses now
+include `returnUri`, UTC ISO-8601 `serverTime`, `qrExpired`, `nextAction`, and
+`retryAfterSeconds`. Existing headers, UUID parameters, request validation,
+owner checks, errors and cURL examples below continue to apply.
+`nextAction` is `COMPLETE` for success, `CREATE_NEW_QR` for provider-confirmed
+FAILED/EXPIRED, `WAIT_FOR_PAYMENT` for an unexpired PENDING payment, and
+`CHECK_PAYMENT` otherwise. CHECK_PAYMENT returns PROCESSING. Polling delay is
+5 seconds for nonterminal payments and 0 for terminal payments. Expired or
+terminal payments suppress QR and authorization URLs. Clock expiry alone does
+not authorize creation of a replacement charge.
+Focused regression cases were added to `DocumentRenewalPaymentServiceTest`.
+Suggested verification command is
+`./mvnw -Dtest=DocumentRenewalPaymentServiceTest test`. The latest user-run Surefire report shows all 10 tests passed.
+Shared attempt/state storage is now implemented as described above; integration tests remain pending.
+
+
+Payment compatibility update (2026-12-12): Java now supports
+`GET /v1/document-renewals/{requestId}/payments` with
+`Authorization: Bearer ${access_token}`. `requestId` must be a UUID. It returns
+the latest owned, active request's CHARGE transaction, ordered by creation time
+and ID, using the existing `SuccessResponse<DocumentRenewalPaymentResponse>`
+shape. Missing payment returns `MA00016`; invalid UUID returns `MA00009`.
+This endpoint reads the local ledger only; it does not contact Omise or perform
+Go's reconciliation. The request owner's JWT is required. Example:
+
+```bash
+curl --request GET \
+  --url "${base_url}/v1/document-renewals/${request_id}/payments" \
+  --header "Authorization: Bearer ${access_token}"
+```
+
+`POST` now rejects a new charge when the latest charge is not FAILED or EXPIRED
+(`MA00017`), and rejects reuse of an idempotency key with a different payment
+method (`MA00005`). Existing JSON request fields and validation remain as
+documented above. Focused verification:
+`./mvnw -o -Dtest=DocumentRenewalPaymentServiceTest test`.
+Historical description; superseded by the shared Go payment table update above.
+
 Status: [x] Done
 Owner: Backend
 Estimate: 2 MD
@@ -1137,13 +1241,48 @@ Implementation checklist:
 Acceptance criteria:
 - ไม่ expose raw provider payload หรือข้อมูล sensitive
 - payment success update request ได้เพียงครั้งเดียวด้วย row lock + current status guard
-- append `PAYMENT_SUCCESS` timeline และส่ง notification หลัง commit
+- append `PAYMENT_SUCCESS` timeline เพียงครั้งเดียวเมื่อ charge สำเร็จ
 - failed/expired charge update เฉพาะ payment transaction
 
 Evidence when done:
-- Test class: `OmiseWebhookServiceTest`
+- Test classes: `OmiseWebhookControllerTest`, `OmiseWebhookServiceTest`, `DocumentRenewalPaymentServiceTest`, `DocumentRenewalPaymentRepositoryTest`
 - API example: `GET /v1/document-renewals/{requestId}/payments/{transactionId}`
 - Config keys: `omise.api-url`, `omise.secret-key`, `omise.webhook-secret`
+
+Webhook Go parity update (2026-12-22; focused tests pending user run):
+`POST /v1/payments/omise/webhook` is public and requires no JWT. It accepts an
+Omise event JSON body and optional `Omise-Signature` and
+`Omise-Signature-Timestamp` headers. When `omise.webhook-secret` is set, the
+signature is required and checked against the raw body; the secret may be
+Base64 encoded or plain text, matching Go. When the secret is empty, the
+signature check is skipped in every profile. Configure the secret in deployed
+environments to require signed callbacks.
+
+Supported event keys are `charge.create`, `charge.update`, `charge.complete`,
+and `charge.expire`. The handler retrieves `data.id` from Omise before looking
+up the shared payment attempt. Unknown keys and unknown charge attempts return
+HTTP 200 without mutation. A valid event returns HTTP 200 with an empty body;
+malformed JSON returns HTTP 400, invalid or missing signature with a configured
+secret returns HTTP 401, and missing charge ID, provider, or database failure
+returns HTTP 500. The handler verifies charge identity, amount, THB currency,
+livemode, reference, and request number before updating shared payment tables.
+Mismatch marks the request for review and increments attempt failures with the
+Go retry delay. Successful payment advances `PAYMENT_PENDING` to
+`PENDING_DOCUMENT_REVIEW` once and appends `PAYMENT_SUCCESS`; the Java-only
+payment success notification was removed to match Go. Provider
+`expired=true` already maps to `EXPIRED` in `OmisePaymentClient`.
+
+```bash
+curl --request POST \
+  --url "${base_url}/v1/payments/omise/webhook" \
+  --header 'Content-Type: application/json' \
+  --header 'Omise-Signature: <hmac-sha256-hex>' \
+  --header 'Omise-Signature-Timestamp: <timestamp>' \
+  --data '{"key":"charge.complete","data":{"id":"chrg_test_123"}}'
+```
+
+Focused command: `./mvnw test -Dtest=OmiseWebhookControllerTest,OmiseWebhookServiceTest,DocumentRenewalPaymentServiceTest,DocumentRenewalPaymentRepositoryTest,OmisePaymentClientTest`.
+User will run tests; no runtime or database migration was executed for this update.
 
 ```bash
 curl --request GET \
@@ -1729,7 +1868,7 @@ Goal:
 Scope:
 - API `DELETE /v1/documents-renewals/requests/{requestNo}/hard`
 - lock owned request row (ทุกสถานะที่ยัง `is_active = 'YES'`, ไม่จำกัดเฉพาะ `Payment Pending`)
-- hard delete แบบ cascade ตามลำดับ child → parent: `m_document_request_item_files` → `m_document_request_items` → `m_delivery` → `m_dept_submission` → `m_document_request_delivery_address` → `m_payment_transaction` → `m_document_transaction` → `m_document_request`
+- hard delete แบบ cascade ตามลำดับ child → parent: `m_document_request_item_files` → `m_document_request_items` → `m_delivery` → `m_dept_submission` → `m_document_request_delivery_address` → `mobile_payment_request_state` → `mobile_payment_attempts` → `m_payment_transaction` → `m_document_transaction` → `m_document_request`
 
 Out of scope:
 - soft delete (ดู MR-MOB-23)
@@ -1791,6 +1930,22 @@ curl --request DELETE \
 
 ### MR-MOB-25: Get Renewal Stage Progress
 
+Go compatibility update (focused tests passed 2026-12-21). `GET /v1/document-renewals/{requestNo}/stage`
+requires bearer JWT; no query or body. The request owner and active flag are
+checked before status lookup. Invalid request numbers return HTTP 400 MA00005
+with description `requestNo`. Missing/inactive/unowned requests return HTTP 400
+MA00016 with description `data`. Empty current status code or incomplete master
+ladder returns HTTP 400 MA00013 with description `documentRenewalStatus` or
+`documentRenewalStageLadder`. Database access errors return HTTP 500 MA00013
+with description `Technical exception`. Nullable status names and CSS color are
+serialized as empty strings. Unmapped mobile status retains JSON null for step
+and mobileStatus. The returned request number comes from the owned database row.
+Existing five-stage ordering and state computation match Go. Updated focused
+checks in `DocumentRenewalStageServiceTest`; run
+`./mvnw test -Dtest=DocumentRenewalStageServiceTest,DocumentRenewalControllerTest`.
+User-run Surefire reports dated 2026-12-21 confirm 26 focused tests passed (StageServiceTest 10, DocumentRenewalControllerTest 16), with no failures, errors or skips. No database migration required for stage changes.
+
+
 Status: [x] Done
 Owner: Backend
 Estimate: 1 MD
@@ -1823,7 +1978,7 @@ Acceptance criteria:
 - ถ้า current step อยู่ใน ladder: stage ที่ step น้อยกว่า current เป็น `DONE`, stage ที่ step เท่ากับ current เป็น `CURRENT`, ที่เหลือเป็น `PENDING`
 - ถ้า current status ไม่อยู่บน ladder (`PAYMENT_PENDING`, `PENDING_APPLICANT_CORRECTION`, `CANCELLED` — `currentStatus.step == null`): ทุก stage เป็น `PENDING` และไม่มี stage ไหนเป็น `CURRENT` — client ต้องดู `currentStatus` เพื่อแสดง banner สถานะจริงแทน
 - ownership scope เดียวกับ endpoint อื่น: request ของ user อื่นหรือไม่พบ ต้องได้ `DATA_NOT_FOUND` และไม่ query ladder
-- ถ้า master data (`m_document_status`) ไม่ครบ 5 mobile step ต้อง throw `EXCEPTION_DATABASE` (fail loudly แทนที่จะคืน stepper ที่มีช่องขาด)
+- ถ้า master data (`m_document_status`) ไม่ครบ 5 mobile step ต้องคืน HTTP 400 `MA00013` (fail loudly แทนที่จะคืน stepper ที่มีช่องขาด)
 
 Evidence when done:
 - Test class: `DocumentRenewalStageServiceTest`
@@ -1928,6 +2083,46 @@ curl --request GET \
   --header "Authorization: Bearer ${access_token}" \
   --header "Accept-Language: TH"
 ```
+
+### MR-MOB Timeline Status (Go compatibility)
+
+Status: [x] Implementation and focused tests complete.
+
+`GET /v1/document-renewals/{requestNo}/timeline/{documentMobileStatusCode}/status`
+requires `Authorization: Bearer ${access_token}`. No query parameters or request
+body. Request number is trimmed, uppercased, at most 20 characters and accepts
+letters, digits, underscore and hyphen. Mobile status is trimmed and uppercased,
+and accepts DOCUMENT_REVIEW, MARINE_DEPARTMENT_RESULT, DEPARTMENT_DOCUMENT_PICKUP,
+DELIVERING and DELIVERED. Invalid inputs return HTTP 400 MA00005; missing,
+inactive or unowned requests return HTTP 400 MA00016. A document review request
+without persisted items returns HTTP 400 MA00013. Other database failures follow
+the global technical error handling.
+
+The successful response has `code`, `description`, and `data` containing
+`requestNo`, `documentMobileStatusCode`, `timeline` (`date_time` in UTC RFC3339,
+`note` from the latest `note_mobile`), and `items`. Missing history returns two
+empty timeline strings. DOCUMENT_REVIEW returns `DocumentRequestItemResponse`
+items with profile or request file metadata, batched by scope. Status follows Go
+rules: MISSING, NEED_FIX (any uploaded file marked fix), COMPLETE (valid required
+slots), or INCOMPLETE. Other stages have empty items. DELIVERED includes
+`trackingNo` and `tracking` (status, provider, events, lastUpdated), optionally
+calling Thailand Post when `THAILAND_POST_TOKEN_KEY` is configured; base URL
+can be supplied using `THAILAND_POST_API_URL`. Provider errors return UNAVAILABLE.
+The API exposes only mobile notes; historical NULL notes appear empty. New Java
+transactions persist channel-specific notes for draft, payment, resubmit and cancel.
+
+```bash
+curl --request GET \
+  --url "${base_url}/v1/document-renewals/${request_no}/timeline/DOCUMENT_REVIEW/status" \
+  --header "Authorization: Bearer ${access_token}"
+```
+
+Apply `script/90_19_migrate_document_transaction_channel_notes.sql` only if Go
+migration 004 or equivalent columns have not already been applied. Fresh schema
+includes both columns. User executes database scripts. Focused test command:
+`./mvnw test -Dtest=DocumentRenewalTimelineServiceTest`. Test cases added for
+latest mobile note, scope-specific files, stage filtering, invalid input and JSON
+contract. User-run Surefire report dated 2026-12-19 confirms all 7 timeline service tests passed, with no failures, errors or skips. Database deployment remains user-managed.
 
 ## Remaining Work
 

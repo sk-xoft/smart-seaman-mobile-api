@@ -50,6 +50,27 @@ Swagger UI: `http://localhost:8080/smart-seaman-swagger`
 
 ## Run Locally (Development)
 
+### Docker with automatic reload
+
+Run `./run-local.sh` with Docker running. It uses Java 17 (matching `pom.xml`),
+mounts `src/` and `pom.xml`, and exposes the API at `http://localhost:30000`.
+The default config directory is `../config/mobile-api/non-prod`, containing
+`.env` and `smart-seaman-firebase.json`. Override it when needed:
+
+```bash
+CONFIG_DIR=/Users/sk/works/products/smartseaman.com/source-code/config/mobile-api/non-prod ./run-local.sh
+docker logs -f smart-seaman-mobile-api
+```
+
+The script replaces the existing `smart-seaman-mobile-api` container. Maven
+dependencies remain cached in a named Docker volume. Initial startup may take
+longer while dependencies download. Java/resource changes are checked every two
+seconds, compiled, and trigger a DevTools restart after successful compilation.
+Compile errors appear in the container logs; fix and save again to retry.
+After changing dependencies in `pom.xml`, environment variables, or the development
+scripts, rerun `./run-local.sh`. Stop development with
+`docker stop smart-seaman-mobile-api`. The production `Dockerfile` is unchanged.
+
 ### Option A — ใช้ Dev DB บน DigitalOcean (แนะนำ ไม่ต้องติดตั้ง MySQL)
 
 1. แก้ไขไฟล์ `src/main/resources/application-local.properties`

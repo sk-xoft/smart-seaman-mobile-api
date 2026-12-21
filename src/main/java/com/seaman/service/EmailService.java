@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 import javax.mail.internet.MimeMessage;
 import java.util.Map;
 
@@ -48,12 +49,17 @@ public class EmailService {
         model.setSubject(AppSys.TITLE_EMAIL_REGISTER);
 
         StringBuilder body =  new StringBuilder();
-        body.append(AppSys.REGISTER_BODY_EMAIL_ROW_1.replace("{full_name}", fullName));
+        body.append(AppSys.REGISTER_BODY_EMAIL_ROW_1.replace("{full_name}", HtmlUtils.htmlEscape(fullName)));
         body.append(AppSys.REGISTER_BODY_EMAIL_ROW_2);
 
         // Set user mobile uuid
         String fullLink = linkRegister + "/?uid=" + uuid;
-        body.append(AppSys.REGISTER_BODY_EMAIL_ROW_3.replace("{link_register}", fullLink));
+        body.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>")
+                .append("<td style=\"padding-top:24px\">")
+                .append("<a href=\"").append(HtmlUtils.htmlEscape(fullLink)).append("\" ")
+                .append("style=\"display:inline-block;padding:12px 20px;background:#1769aa;color:#ffffff;")
+                .append("text-decoration:none;border-radius:4px\">ยืนยันอีเมลของคุณ</a>")
+                .append("</td></tr></table>");
 
         model.setMsgBody(body.toString());
         model.setRecipient(toEmail);

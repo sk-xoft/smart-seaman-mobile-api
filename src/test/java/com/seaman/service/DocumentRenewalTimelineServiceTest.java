@@ -26,16 +26,78 @@ import static org.mockito.Mockito.*;
 class DocumentRenewalTimelineServiceTest {
     @Mock DocumentRenewalFoundationRepository repository;
     @Mock HttpServletRequest request;
+    @Mock ThailandPostTrackingService trackingService;
 
     private DocumentRenewalTimelineService service;
 
     @BeforeEach
     void setUp() {
-        service = new DocumentRenewalTimelineService(repository, request);
+        service = new DocumentRenewalTimelineService(repository, request, trackingService);
         UsersEntity user = new UsersEntity();
         user.setMobileUuid("user-uuid");
         lenient().when(request.getAttribute("userObject")).thenReturn(user);
         lenient().when(request.getAttribute(AppSys.LANGUAGE)).thenReturn("TH");
+    }
+
+    @Test
+    void documentReviewReturnsLatestMobileNoteAndScopedFiles() throws Exception {
+        DocumentRenewalRequestEntity owned = new DocumentRenewalRequestEntity();
+        owned.setId("request-id");
+        owned.setRequestNo("260700001");
+        when(repository.findOwnedRequestByNo("260700001", "user-uuid")).thenReturn(owned);
+        com.seaman.model.response.DocumentRenewalTimelineStatusResponse.Timeline timeline =
+                new com.seaman.model.response.DocumentRenewalTimelineStatusResponse.Timeline();
+        timeline.setDateTime("2026-10-31T10:30:00Z");
+        timeline.setNote("Documents received");
+        when(repository.latestTimelineStatus("request-id", "user-uuid", "DOCUMENT_REVIEW")).thenReturn(timeline);
+        com.seaman.model.response.DocumentRequestItemResponse profile = new com.seaman.model.response.DocumentRequestItemResponse();
+        profile.setStorageScope("PROFILE");
+        profile.setDocumentMasterRequestItemCode("MRI001");
+        com.seaman.model.response.DocumentRequestItemResponse support = new com.seaman.model.response.DocumentRequestItemResponse();
+        support.setStorageScope("REQUEST");
+        support.setDocumentMasterRequestItemCode("MRI002");
+        com.seaman.model.response.DocumentRequestItemFileResponse front = new com.seaman.model.response.DocumentRequestItemFileResponse();
+        front.setDocumentType("ID_CARD"); front.setSlotCode("FRONT");
+        com.seaman.model.response.DocumentRequestItemFileResponse document = new com.seaman.model.response.DocumentRequestItemFileResponse();
+        document.setDocumentType("GENERAL"); document.setSlotCode("MAIN"); document.setFilePath("sea-service.pdf");
+        when(repository.findTimelineItems("request-id", "user-uuid")).thenReturn(java.util.Arrays.asList(profile, support));
+        when(repository.findTimelineFiles("request-id", "user-uuid", Collections.singletonList("MRI001"), false))
+                .thenReturn(Collections.singletonMap("MRI001", Collections.singletonList(front)));
+        when(repository.findTimelineFiles("request-id", "user-uuid", Collections.singletonList("MRI002"), true))
+                .thenReturn(Collections.singletonMap("MRI002", Collections.singletonList(document)));
+        com.seaman.model.response.DocumentRenewalTimelineStatusResponse response = service.timelineStatus(" 260700001 ", " document_review ");
+        assertEquals("DOCUMENT_REVIEW", response.getDocumentMobileStatusCode());
+        assertEquals("Documents received", response.getTimeline().getNote());
+        assertEquals("INCOMPLETE", response.getItems().get(0).getDocumentStatus());
+        assertEquals("COMPLETE", response.getItems().get(1).getDocumentStatus());
+        assertEquals("sea-service.pdf", response.getItems().get(1).getFilePath());
+        assertEquals(1, response.getItems().get(1).getFileUploaded());
+        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(response);
+        assertEquals("2026-10-31T10:30:00Z", json.path("timeline").path("date_time").asText());
+        assertEquals(2, json.path("timeline").size());
+        assertFalse(json.has("tracking"));
+    }
+
+    @Test
+    void otherStageReturnsEmptyItemsWithoutLoadingFiles() {
+        DocumentRenewalRequestEntity owned = new DocumentRenewalRequestEntity();
+        owned.setId("request-id"); owned.setRequestNo("260700001");
+        when(repository.findOwnedRequestByNo("260700001", "user-uuid")).thenReturn(owned);
+        when(repository.latestTimelineStatus("request-id", "user-uuid", "DELIVERING"))
+                .thenReturn(new com.seaman.model.response.DocumentRenewalTimelineStatusResponse.Timeline());
+        com.seaman.model.response.DocumentRenewalTimelineStatusResponse response = service.timelineStatus("260700001", "DELIVERING");
+        assertTrue(response.getItems().isEmpty());
+        assertEquals("", response.getTimeline().getDateTime());
+        verify(repository, never()).findTimelineItems(anyString(), anyString());
+    }
+
+    @Test
+    void rejectsUnsupportedMobileStatusBeforeQuery() {
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.timelineStatus("260700001", "PAYMENT_PENDING"));
+        assertEquals(com.seaman.constant.AppStatus.INVALID_FORMAT, exception.getCode());
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, exception.getStatus());
+        verifyNoInteractions(repository);
     }
 
     @Test

@@ -139,6 +139,14 @@ CREATE TABLE m_payment_transaction (
     provider_response       JSON            NULL, -- response ล่าสุด (ห้ามมี secret/token)
 
     idempotency_key         VARCHAR(100)    NOT NULL,
+    input_fingerprint       VARCHAR(64)     NULL,
+    creation_state          VARCHAR(24)     NULL,
+    sent_at                 DATETIME        NULL,
+    last_checked_at         DATETIME        NULL,
+    lease_owner             CHAR(36)        NULL,
+    lease_until             DATETIME        NULL,
+    input_json              JSON            NULL,
+    review_required         BOOLEAN         NOT NULL DEFAULT FALSE,
     description             VARCHAR(255)    NULL,
     return_uri              VARCHAR(500)    NULL,
     authorize_uri           VARCHAR(500)    NULL, -- URL สำหรับ 3DS / bank redirect
@@ -160,7 +168,7 @@ CREATE TABLE m_payment_transaction (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_payment_transaction_no (transaction_no),
-    UNIQUE KEY uq_payment_idempotency_key (idempotency_key),
+    UNIQUE KEY uq_payment_idempotency_key (request_id, idempotency_key),
     UNIQUE KEY uq_payment_provider_charge (provider, provider_charge_id),
     UNIQUE KEY uq_payment_provider_refund (provider, provider_refund_id),
     KEY idx_payment_request_created (request_id, created_at),
@@ -364,6 +372,8 @@ CREATE TABLE m_document_transaction (
     from_status     VARCHAR(50)     NULL,       -- status ก่อนเปลี่ยน (NULL = สร้างใหม่)
     to_status       VARCHAR(50)     NOT NULL,   -- status หลังเปลี่ยน
     note            TEXT            NULL,       -- หมายเหตุเพิ่มเติม (optional)
+    note_mobile     TEXT            NULL COMMENT 'ข้อความสำหรับผู้ใช้ Mobile',
+    note_web        TEXT            NULL COMMENT 'ข้อความสำหรับเจ้าหน้าที่ Web',
     actioned_at     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     actioned_by     CHAR(36)        NULL,       -- NULL = ระบบ / ลูกเรือ
 

@@ -56,6 +56,8 @@ class DocumentRenewalStageServiceTest {
 
     private DocumentRenewalRequestEntity ownedRequest(String mobileCode, String nameTh, String nameEn) {
         DocumentRenewalRequestEntity request = new DocumentRenewalRequestEntity();
+        request.setRequestNo("260700001");
+        request.setStatusCode(mobileCode == null ? "CANCELLED" : mobileCode);
         request.setDocumentMobileStatusCode(mobileCode);
         request.setDocumentMobileStatusNameTh(nameTh);
         request.setDocumentMobileStatusNameEn(nameEn);
@@ -124,7 +126,10 @@ class DocumentRenewalStageServiceTest {
 
     @Test
     void rejectsInvalidRequestNumberBeforeQuery() {
-        assertThrows(BusinessException.class, () -> service.stage("invalid request"));
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.stage("invalid request"));
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("MA00005", exception.getCode());
+        assertEquals("requestNo", exception.getMessage());
         verifyNoInteractions(foundationRepository);
         verifyNoInteractions(renewalRepository);
     }
@@ -134,7 +139,10 @@ class DocumentRenewalStageServiceTest {
         when(foundationRepository.findOwnedRequestByNo("260700001", "user-uuid"))
                 .thenThrow(new BusinessException("MA00016", "documentRenewalRequest"));
 
-        assertThrows(BusinessException.class, () -> service.stage("260700001"));
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.stage("260700001"));
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("MA00016", exception.getCode());
+        assertEquals("data", exception.getMessage());
         verifyNoInteractions(renewalRepository);
     }
 
@@ -145,6 +153,49 @@ class DocumentRenewalStageServiceTest {
         when(renewalRepository.findActiveStatuses()).thenReturn(Collections.singletonList(
                 ladderRow("DOCUMENT_REVIEW", "ตรวจเอกสาร", "Document Review")));
 
-        assertThrows(BusinessException.class, () -> service.stage("260700001"));
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.stage("260700001"));
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("MA00013", exception.getCode());
+        assertEquals("documentRenewalStageLadder", exception.getMessage());
     }
+
+    @Test
+    void mapsNullableNamesToEmptyStringsAndPreservesDatabaseRequestNumber() {
+        DocumentRenewalRequestEntity owned = ownedRequest("DOCUMENT_REVIEW", null, null);
+        owned.setRequestNo("260700001");
+        when(foundationRepository.findOwnedRequestByNo("260700001", "user-uuid")).thenReturn(owned);
+        List<DocumentRenewalStatusEntity> ladder = fullLadder();
+        ladder.get(0).setDocumentMobileStatusNameTh(null);
+        ladder.get(0).setDocumentMobileStatusNameEn(null);
+        when(renewalRepository.findActiveStatuses()).thenReturn(ladder);
+        DocumentRenewalStageResponse response = service.stage(" 260700001 ");
+        assertEquals("260700001", response.getRequestNo());
+        assertEquals("", response.getCurrentStatus().getNameTh());
+        assertEquals("", response.getCurrentStatus().getNameEn());
+        assertEquals("", response.getCurrentStatus().getCssColor());
+        assertEquals("", response.getCurrentStatus().getMobileStatus().getNameTh());
+        assertEquals("", response.getStages().get(0).getNameEn());
+    }
+
+    @Test
+    void rejectsMissingCurrentStatusCode() {
+        DocumentRenewalRequestEntity owned = ownedRequest(null, null, null);
+        owned.setStatusCode("");
+        when(foundationRepository.findOwnedRequestByNo("260700001", "user-uuid")).thenReturn(owned);
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.stage("260700001"));
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("MA00013", exception.getCode());
+        assertEquals("documentRenewalStatus", exception.getMessage());
+    }
+
+    @Test
+    void mapsUnexpectedDatabaseFailureToTechnicalError() {
+        when(foundationRepository.findOwnedRequestByNo("260700001", "user-uuid"))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("database unavailable"));
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.stage("260700001"));
+        assertEquals(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR, exception.getStatus());
+        assertEquals("MA00013", exception.getCode());
+        assertEquals("Technical exception", exception.getMessage());
+    }
+
 }

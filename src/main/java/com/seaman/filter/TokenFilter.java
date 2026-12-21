@@ -1,7 +1,6 @@
 package com.seaman.filter;
 
 import com.google.gson.Gson;
-import com.seaman.constant.AppStatus;
 import com.seaman.constant.AppSys;
 import com.seaman.exception.CommonException;
 import com.seaman.model.response.ExceptionResponse;
@@ -44,77 +43,42 @@ public class TokenFilter extends GenericFilterBean {
         HttpServletRequest request = (HttpServletRequest) servletRequest;
         HttpServletResponse response = (HttpServletResponse) servletResponse;
 
-        String lang = request.getHeader(AppSys.HEADER_ACCEPT_LANGUAGE);
-        try {
-
-            String authorization = request.getHeader("Authorization");
-            if (ObjectUtils.isEmpty(authorization)) {
-                filterChain.doFilter(servletRequest, servletResponse);
-                return;
-            }
-
-            if (!authorization.startsWith("Bearer ")) {
-                filterChain.doFilter(servletRequest, servletResponse);
-                return;
-            }
-
-            // Get JWT token
-            // https://www.baeldung.com/spring-mvc-handlerinterceptor-vs-filter
-            String token = authorization.substring(7);
-
-            Claims claims = jwtTokenService.parseClaims(token);
-            String username = claims.getSubject();
-            if (username == null) {
-                filterChain.doFilter(servletRequest, servletResponse);
-                return;
-            }
-
-            request.setAttribute(AppSys.JWT_SUBJECT, username);
-            request.setAttribute(AppSys.JWT_JTI, claims.getId());
-
-            List<GrantedAuthority> authorities = new ArrayList<>();
-
-            UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(username, "(protected)", authorities);
-
-            // Set security context.
-            SecurityContext context = SecurityContextHolder.getContext();
-            context.setAuthentication(authentication);
-
+        String authorization = request.getHeader("Authorization");
+        if (ObjectUtils.isEmpty(authorization) || !authorization.startsWith("Bearer ")) {
             filterChain.doFilter(servletRequest, servletResponse);
-        } catch (CommonException cx) {
+            return;
+        }
 
-            String code = cx.getCode();
+        Claims claims;
+        try {
+            claims = jwtTokenService.parseClaims(authorization.substring(7));
+        } catch (CommonException ex) {
+            SecurityContextHolder.clearContext();
+            String code = ex.getCode();
+            String lang = request.getHeader(AppSys.HEADER_ACCEPT_LANGUAGE);
             String message = messageCodeService.getMessageDescription(code, lang);
-
             ExceptionResponse exceptionResponse = new ExceptionResponse();
             exceptionResponse.setCode(code);
             exceptionResponse.setDescription(message);
-            exceptionResponse.setData(null);
-
             response.setStatus(HttpStatus.UNAUTHORIZED.value());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-
-            Gson gson = new Gson();
-            String json = gson.toJson(exceptionResponse);
             log.warn("JWT authentication failed: {}", code);
-            response.getWriter().write(json);
-
-        } catch (Exception ex) {
-            String message = messageCodeService.getMessageDescription(AppStatus.JWT_SIGNATURE_INVALID, AppSys.LANG_TH);
-
-            ExceptionResponse exceptionResponse = new ExceptionResponse();
-            exceptionResponse.setCode(AppStatus.JWT_SIGNATURE_INVALID);
-            exceptionResponse.setDescription(message);
-            exceptionResponse.setData(null);
-
-            response.setStatus(HttpStatus.UNAUTHORIZED.value());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-
-            Gson gson = new Gson();
-            String json = gson.toJson(exceptionResponse);
-            log.warn("JWT authentication failed");
-            response.getWriter().write(json);
-
+            response.getWriter().write(new Gson().toJson(exceptionResponse));
+            return;
         }
+
+        String username = claims.getSubject();
+        if (username != null) {
+            request.setAttribute(AppSys.JWT_SUBJECT, username);
+            request.setAttribute(AppSys.JWT_JTI, claims.getId());
+            List<GrantedAuthority> authorities = new ArrayList<>();
+            UsernamePasswordAuthenticationToken authentication =
+                    new UsernamePasswordAuthenticationToken(username, "(protected)", authorities);
+            SecurityContext context = SecurityContextHolder.getContext();
+            context.setAuthentication(authentication);
+        }
+
+        // Controller and downstream filter errors retain their own HTTP status and error contract.
+        filterChain.doFilter(servletRequest, servletResponse);
     }
 }

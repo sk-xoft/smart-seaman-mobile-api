@@ -5,11 +5,16 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.util.Date;
 
 @Getter
 @Setter
 public class DocumentRenewalPaymentResponse {
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    private String returnUri;
+    private String serverTime;
+    private boolean qrExpired;
+    private String nextAction;
+    private int retryAfterSeconds;
     private String requestId;
     private String requestNo;
     private String transactionId;
@@ -20,20 +25,20 @@ public class DocumentRenewalPaymentResponse {
     private BigDecimal amount;
     private String currency;
     private String provider;
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private String providerChargeId;
-    private String providerSourceId;
-    private Date expiresAt;
-    private Date paidAt;
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    private String expiresAt;
 
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private String authorizeUri;
 
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private String qrCodeDownloadUri;
 
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private String failureCode;
 
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private String failureMessage;
 }

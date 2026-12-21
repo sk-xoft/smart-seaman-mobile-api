@@ -32,6 +32,9 @@ public class DocumentRenewalDeleteService {
             throw new BusinessException(AppStatus.INVALID_FORMAT, "documentStatus");
         }
 
+        if (repository.hasBlockingPaymentAttempt(request.getId())) {
+            throw new BusinessException(org.springframework.http.HttpStatus.CONFLICT, "PAYMENT_IN_PROGRESS", "payment");
+        }
         repository.softDeleteRequest(request.getId());
         repository.appendTransaction(request.getId(), DocumentRenewalAction.CANCEL,
                 DocumentRenewalStatus.PAYMENT_PENDING,

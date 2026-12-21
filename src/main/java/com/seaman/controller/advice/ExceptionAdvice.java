@@ -40,17 +40,15 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     private final TransactionLogsService transactionLogsService;
 
     @ExceptionHandler(Exception.class)
-    protected ResponseEntity<Object> handleException(CommonException ex) {
+    protected ResponseEntity<Object> handleException(Exception ex) {
+        log.error("Unexpected API exception: {}", ex.getClass().getSimpleName());
+        return handleExceptionResponse(AppStatus.EXCEPTION_TECHNICAL, "Technical exception",
+                HttpStatus.INTERNAL_SERVER_ERROR, null);
+    }
 
-        log.error("Unexpected exception", ex);
-
-//        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
-         String lang = "TH";
-
-        String code = ex.getCode();
-        String message = messageCodeService.getMessageDescription(code, lang);
-
-        return this.handleExceptionResponse(code, message, ex.getStatus(), ex.getMessage());
+    @ExceptionHandler(com.seaman.exception.DocumentRenewalStageException.class)
+    protected ResponseEntity<Object> handleStageException(com.seaman.exception.DocumentRenewalStageException ex) {
+        return handleExceptionResponse(ex.getCode(), ex.getMessage(), ex.getStatus(), null);
     }
 
     @ExceptionHandler(CommonException.class)
@@ -62,6 +60,13 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
         String lang  =  "TH";
 
         String code = ex.getCode();
+        if (code.startsWith("PAYMENT_")) {
+            ResponseEntity<Object> response = handleExceptionResponse(code, "PAYMENT_NOT_FOUND".equals(code) ? "Payment not found" : code, ex.getStatus(), ex.getData());
+            if ("PAYMENT_UNAVAILABLE".equals(code)) {
+                return ResponseEntity.status(ex.getStatus()).header("Retry-After", "30").body(response.getBody());
+            }
+            return response;
+        }
         String message = messageCodeService.getMessageDescription(code, lang);
         String renewMsg = "";
 

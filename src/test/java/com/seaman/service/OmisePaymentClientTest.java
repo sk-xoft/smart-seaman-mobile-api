@@ -45,7 +45,19 @@ class OmisePaymentClientTest {
     }
 
     @Test
-    void createChargeWrapsOmiseHttpErrorWithoutLeakingRawException() {
+    void chargeSearchAuthenticationFailureReturnsUnavailable() {
+        when(restTemplate.exchange(eq("https://api.omise.co/charges?from={from}&to={to}&limit=20&offset={offset}&order=chronological"),
+                eq(HttpMethod.GET), any(HttpEntity.class), eq(JsonNode.class), any(), any(), any()))
+                .thenThrow(new HttpClientErrorException(HttpStatus.FORBIDDEN));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> client.findCharge("attempt-id", new java.util.Date(0)));
+        assertEquals("PAYMENT_UNAVAILABLE", exception.getCode());
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatus());
+        assertThrows(BusinessException.class, client::checkAvailable);
+    }
+
+    @Test
+    void createChargeReturnsUnavailableAndBlocksRetryAfterAuthenticationFailure() {
         String body = "{\"object\":\"error\",\"code\":\"authentication_failure\","
                 + "\"message\":\"authentication failed\"}";
         HttpClientErrorException omiseError = new HttpClientErrorException(
@@ -60,10 +72,15 @@ class OmisePaymentClientTest {
                 () -> client.createCharge(new BigDecimal("1500.00"),
                         "260700001", promptPayRequest()));
 
-        assertEquals(AppStatus.EXCEPTION_TECHNICAL, exception.getCode());
-        assertTrue(exception.getMessage().contains("omise.createCharge:401"));
-        assertTrue(exception.getMessage().contains("authentication_failure"));
-        assertTrue(exception.getMessage().contains("authentication failed"));
+        assertEquals("PAYMENT_UNAVAILABLE", exception.getCode());
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatus());
+        assertEquals("Omise", exception.getMessage());
+        BusinessException retry = assertThrows(BusinessException.class,
+                () -> client.createCharge(new BigDecimal("1500.00"),
+                        "260700001", promptPayRequest()));
+        assertEquals("PAYMENT_UNAVAILABLE", retry.getCode());
+        verify(restTemplate).postForObject(eq("https://api.omise.co/charges"),
+                any(HttpEntity.class), eq(JsonNode.class));
     }
 
     @Test

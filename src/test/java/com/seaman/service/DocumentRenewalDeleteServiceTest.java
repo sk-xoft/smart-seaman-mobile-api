@@ -55,6 +55,15 @@ class DocumentRenewalDeleteServiceTest {
     }
 
     @Test
+    void rejectsDeleteWhileSharedPaymentAttemptIsInProgress() {
+        when(repository.lockOwnedRequestByNo("260700001", "user-uuid")).thenReturn(request);
+        when(repository.hasBlockingPaymentAttempt("request-id")).thenReturn(true);
+        BusinessException failure = assertThrows(BusinessException.class, () -> service.delete("260700001"));
+        assertEquals("PAYMENT_IN_PROGRESS", failure.getCode());
+        verify(repository, never()).softDeleteRequest(anyString());
+    }
+
+    @Test
     void rejectsDeleteWhenRequestIsNotPaymentPending() {
         request.setStatusNameEn(DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW.getMasterNameEn());
         when(repository.lockOwnedRequestByNo("260700001", "user-uuid")).thenReturn(request);

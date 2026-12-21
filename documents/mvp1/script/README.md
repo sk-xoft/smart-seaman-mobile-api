@@ -68,3 +68,11 @@
 
 - Scripts กลุ่ม `99_*` เป็น destructive utility scripts ไม่ใช่ migration ปกติ
 - ห้ามรันบน shared/staging/production DB เว้นแต่ได้รับอนุมัติชัดเจนและมี backup
+
+### Payment reconciliation migration
+
+The Java payment service now uses the Go migration `../mobile-api/migrations/003_payment_attempts.sql` tables `mobile_payment_attempts` and `mobile_payment_request_state` with the common accounting ledger. Migration `90_18_migrate_payment_reconciliation.sql` is superseded; its Java-only columns are no longer used. The existing Go tables are required. Historical ledger-only rows must be reconciled/imported before allowing another charge for the same request.
+
+### Timeline status channel notes
+
+Apply `90_19_migrate_document_transaction_channel_notes.sql` once if `note_mobile` and `note_web` are missing. This is equivalent to Go migration 004. Existing notes and history are preserved. Fresh installs include the columns.

@@ -2,32 +2,19 @@ package com.seaman.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.seaman.constant.AppStatus;
-import com.seaman.constant.AppSys;
-import com.seaman.constant.DocumentRenewalAction;
-import com.seaman.constant.DocumentRenewalStatus;
-import com.seaman.entity.DocumentRenewalRequestEntity;
-import com.seaman.entity.PaymentTransactionEntity;
-import com.seaman.event.DocumentRenewalPaymentSucceededEvent;
-import com.seaman.exception.BusinessException;
 import com.seaman.model.external.response.OmiseChargeResponse;
-import com.seaman.repository.DocumentRenewalFoundationRepository;
-import com.seaman.repository.DocumentRenewalPaymentRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.core.env.Environment;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
-import java.util.Date;
 
 @Service
 @RequiredArgsConstructor
@@ -37,106 +24,43 @@ public class OmiseWebhookService {
     private final ObjectMapper objectMapper;
     private final OmisePaymentClient omiseClient;
     private final DocumentRenewalPaymentService paymentService;
-    private final DocumentRenewalPaymentRepository paymentRepository;
-    private final DocumentRenewalFoundationRepository foundationRepository;
-    private final ApplicationEventPublisher eventPublisher;
-    private final Environment environment;
 
     @Value("${omise.webhook-secret:}")
     private String webhookSecret;
 
-    @Transactional
     public void handle(String rawBody, String signature, String timestamp) {
+        if (!verifySignature(rawBody, signature, timestamp)) {
+            throw new WebhookFailure(HttpStatus.UNAUTHORIZED);
+        }
         JsonNode event = parse(rawBody);
         String key = text(event, "key");
         String eventId = text(event, "id");
         log.info("Omise webhook received: eventId={}, key={}, hasSignature={}, hasTimestamp={}",
                 eventId, key, signature != null, timestamp != null);
-        if (!"charge.complete".equals(key)) {
-            log.info("Omise webhook ignored: eventId={}, key={}", eventId, key);
+        if (!java.util.Arrays.asList("charge.complete", "charge.create", "charge.update", "charge.expire").contains(key)) {
             return;
         }
-        verifySignature(rawBody, signature, timestamp);
         String chargeId = text(event.path("data"), "id");
         if (chargeId == null || chargeId.trim().isEmpty()) {
-            log.warn("Omise webhook invalid charge id: eventId={}, key={}", eventId, key);
-            throw new BusinessException(AppStatus.INVALID_FORMAT, "omiseChargeId");
+            throw new WebhookFailure(HttpStatus.INTERNAL_SERVER_ERROR);
         }
-
-        OmiseChargeResponse verified = omiseClient.retrieveCharge(chargeId);
-        log.info("Omise webhook charge verified: eventId={}, chargeId={}, providerStatus={}, livemode={}",
-                eventId, verified.getId(), verified.getStatus(), verified.getLivemode());
-        PaymentTransactionEntity payment =
-                paymentRepository.lockByProviderChargeId(verified.getId());
-        payment.setStatus(paymentService.normalizeStatus(verified.getStatus()));
-        payment.setProviderSourceId(verified.getSourceId());
-        payment.setProviderTransactionId(verified.getTransactionId());
-        payment.setProviderStatus(verified.getStatus());
-        payment.setProviderResponse(omiseClient.rawJson(verified.getRaw()));
-        payment.setReturnUri(verified.getReturnUri());
-        payment.setAuthorizeUri(verified.getAuthorizeUri());
-        payment.setFailureCode(verified.getFailureCode());
-        payment.setFailureMessage(verified.getFailureMessage());
-        payment.setIsLivemode(verified.getLivemode());
-        payment.setExpiresAt(verified.getExpiresAt());
-        payment.setPaidAt(verified.getPaidAt());
-        if ("FAILED".equals(payment.getStatus())) {
-            payment.setFailedAt(new Date());
-        }
-        paymentRepository.updateFromProvider(payment);
-        log.info("Omise webhook payment updated: eventId={}, chargeId={}, paymentId={}, "
-                        + "requestId={}, requestNo={}, status={}, providerStatus={}",
-                eventId, verified.getId(), payment.getId(), payment.getRequestId(),
-                payment.getRequestNo(), payment.getStatus(), payment.getProviderStatus());
-
-        if (!"SUCCESS".equals(payment.getStatus())) {
-            log.info("Omise webhook no request transition: eventId={}, chargeId={}, paymentStatus={}",
-                    eventId, verified.getId(), payment.getStatus());
-            return;
-        }
-        DocumentRenewalRequestEntity request =
-                foundationRepository.lockRequest(payment.getRequestId());
-        if (!DocumentRenewalStatus.PAYMENT_PENDING.getMasterNameEn()
-                .equals(request.getStatusNameEn())) {
-            log.info("Omise webhook duplicate/late success skipped: eventId={}, chargeId={}, "
-                            + "requestId={}, requestNo={}, currentStatus={}",
-                    eventId, verified.getId(), request.getId(), request.getRequestNo(),
-                    request.getStatusNameEn());
-            return;
-        }
-        String targetStatusId = foundationRepository.findActiveStatusId(
-                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW);
-        foundationRepository.updateStatus(
-                request.getId(), request.getDocumentStatusId(), targetStatusId);
-        foundationRepository.appendTransaction(request.getId(),
-                DocumentRenewalAction.PAYMENT_SUCCESS,
-                DocumentRenewalStatus.PAYMENT_PENDING,
-                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW,
-                "Payment succeeded by Omise webhook", null);
-        eventPublisher.publishEvent(new DocumentRenewalPaymentSucceededEvent(
-                request.getMobileUserUuid(), request.getRequestNo()));
-        log.info("Omise webhook request transitioned: eventId={}, chargeId={}, requestId={}, "
-                        + "requestNo={}, fromStatus={}, toStatus={}",
-                eventId, verified.getId(), request.getId(), request.getRequestNo(),
-                DocumentRenewalStatus.PAYMENT_PENDING.getMasterNameEn(),
-                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW.getMasterNameEn());
+        paymentService.reconcileWebhook(omiseClient.retrieveCharge(chargeId));
     }
 
-    private void verifySignature(String rawBody, String signature, String timestamp) {
+    private boolean verifySignature(String rawBody, String signature, String timestamp) {
         if (webhookSecret == null || webhookSecret.trim().isEmpty()) {
-            if (isProdProfile()) {
-                log.warn("Omise webhook signature rejected: missing secret in prod");
-                throw new BusinessException(AppStatus.INVALID_FORMAT, "omiseSignature");
-            }
-            log.info("Omise webhook signature skipped: webhook secret not configured outside prod");
-            return;
+            return true;
         }
         if (signature == null || timestamp == null) {
-            log.warn("Omise webhook signature rejected: missing signature headers");
-            throw new BusinessException(AppStatus.INVALID_FORMAT, "omiseSignature");
+            return false;
         }
         try {
-            byte[] secret = Base64.getDecoder().decode(webhookSecret.trim());
+            byte[] secret;
+            try {
+                secret = Base64.getDecoder().decode(webhookSecret.trim());
+            } catch (IllegalArgumentException ex) {
+                secret = webhookSecret.getBytes(StandardCharsets.UTF_8);
+            }
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(secret, "HmacSHA256"));
             byte[] digest = mac.doFinal((timestamp + "." + rawBody)
@@ -145,33 +69,35 @@ public class OmiseWebhookService {
             for (String value : signature.split(",")) {
                 if (MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
                         value.trim().getBytes(StandardCharsets.UTF_8))) {
-                    return;
+                    return true;
                 }
             }
         } catch (Exception ex) {
-            log.warn("Omise webhook signature rejected: verification error={}",
-                    ex.getClass().getSimpleName());
-            throw new BusinessException(AppStatus.INVALID_FORMAT, "omiseSignature");
-        }
-        log.warn("Omise webhook signature rejected: digest mismatch");
-        throw new BusinessException(AppStatus.INVALID_FORMAT, "omiseSignature");
-    }
-
-    private boolean isProdProfile() {
-        for (String profile : environment.getActiveProfiles()) {
-            if (AppSys.PROFILE_PROD.equalsIgnoreCase(profile)) {
-                return true;
-            }
+            log.warn("Omise webhook signature verification error={}", ex.getClass().getSimpleName());
+            return false;
         }
         return false;
     }
 
     private JsonNode parse(String rawBody) {
+        JsonNode event;
         try {
-            return objectMapper.readTree(rawBody);
+            event = objectMapper.readTree(rawBody);
         } catch (Exception ex) {
-            throw new BusinessException(AppStatus.INVALID_FORMAT, "omiseWebhook");
+            throw new WebhookFailure(HttpStatus.BAD_REQUEST);
         }
+        if (event == null) {
+            throw new WebhookFailure(HttpStatus.BAD_REQUEST);
+        }
+        if (event.isNull()) {
+            return event;
+        }
+        if (!event.isObject() || (event.hasNonNull("key") && !event.path("key").isTextual())
+                || (event.hasNonNull("data") && !event.path("data").isObject())
+                || (event.path("data").hasNonNull("id") && !event.path("data").path("id").isTextual())) {
+            throw new WebhookFailure(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+        return event;
     }
 
     private String text(JsonNode node, String field) {
@@ -184,5 +110,17 @@ public class OmiseWebhookService {
             builder.append(String.format("%02x", value));
         }
         return builder.toString();
+    }
+
+    public static class WebhookFailure extends RuntimeException {
+        private final HttpStatus status;
+
+        public WebhookFailure(HttpStatus status) {
+            this.status = status;
+        }
+
+        public HttpStatus getStatus() {
+            return status;
+        }
     }
 }

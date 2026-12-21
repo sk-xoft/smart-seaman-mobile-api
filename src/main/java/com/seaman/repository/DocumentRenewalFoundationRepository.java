@@ -11,6 +11,13 @@ import com.seaman.entity.RenewalRequestItemEntity;
 import com.seaman.entity.DeptSubmissionEntity;
 import com.seaman.entity.DeliveryEntity;
 import com.seaman.exception.BusinessException;
+import com.seaman.model.response.DocumentRequestItemResponse;
+import com.seaman.model.response.DocumentRequestItemFileResponse;
+import com.seaman.model.response.DocumentRenewalTimelineStatusResponse;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Collections;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.jdbc.core.BeanPropertyRowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -31,6 +38,14 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
     }
 
     public DocumentRenewalRequestEntity lockRequest(String requestId) {
+        return lockRequest(requestId, true);
+    }
+
+    public DocumentRenewalRequestEntity lockRequestForPayment(String requestId) {
+        return lockRequest(requestId, false);
+    }
+
+    private DocumentRenewalRequestEntity lockRequest(String requestId, boolean activeOnly) {
         List<DocumentRenewalRequestEntity> rows = template.query(
                 "SELECT r.*, s.document_status_code AS status_code, "
                         + "s.name_en AS status_name_en, s.name_th AS status_name_th, "
@@ -40,7 +55,7 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
                         + "s.document_mobile_status_name_en "
                         + "FROM m_document_request r "
                         + "INNER JOIN m_document_status s ON s.id = r.document_status_id "
-                        + "WHERE r.id = :requestId AND r.is_active = 'YES' FOR UPDATE",
+                        + "WHERE r.id = :requestId " + (activeOnly ? "AND r.is_active = 'YES' " : "") + "FOR UPDATE",
                 new MapSqlParameterSource("requestId", requestId),
                 new BeanPropertyRowMapper<>(DocumentRenewalRequestEntity.class));
         if (rows.isEmpty()) {
@@ -260,6 +275,13 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
         }
     }
 
+    public boolean hasBlockingPaymentAttempt(String requestId) {
+        Integer count = template.queryForObject("SELECT COUNT(*) FROM mobile_payment_attempts WHERE request_id=:requestId "
+                        + "AND (status NOT IN ('EXPIRED','FAILED') OR review_required=1)",
+                new MapSqlParameterSource("requestId", requestId), Integer.class);
+        return count != null && count > 0;
+    }
+
     public void softDeleteRequest(String requestId) {
         int updated = template.update(
                 "UPDATE m_document_request SET is_active = 'NO', updated_at = NOW() "
@@ -287,6 +309,9 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
         template.update(
                 "DELETE FROM m_document_request_delivery_address WHERE request_id = :requestId",
                 requestIdParam);
+        template.update("DELETE FROM mobile_payment_request_state WHERE request_id = :requestId", requestIdParam);
+        template.update("DELETE FROM mobile_payment_attempts WHERE request_id = :requestId", requestIdParam);
+        template.update("UPDATE m_payment_transaction SET parent_transaction_id=NULL WHERE request_id=:requestId", requestIdParam);
         template.update(
                 "DELETE FROM m_payment_transaction WHERE request_id = :requestId",
                 requestIdParam);
@@ -325,6 +350,68 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE,
                     "documentRenewalDeliveryAddressSnapshot");
         }
+    }
+
+    public DocumentRenewalTimelineStatusResponse.Timeline latestTimelineStatus(
+            String requestId, String mobileUserUuid, String code) {
+        List<DocumentRenewalTimelineStatusResponse.Timeline> rows = template.query(
+                "SELECT t.actioned_at, COALESCE(t.note_mobile,'') AS note "
+                        + "FROM m_document_transaction t JOIN m_document_status s ON s.document_status_code=t.to_status "
+                        + "JOIN m_document_request r ON r.id=t.request_id WHERE t.request_id=:requestId "
+                        + "AND r.mobile_user_uuid=:mobileUserUuid AND r.is_active='YES' "
+                        + "AND s.document_mobile_status_code=:code ORDER BY t.actioned_at DESC,t.id DESC LIMIT 1",
+                ownedParameters(requestId, mobileUserUuid).addValue("code", code), (rs, index) -> {
+                    DocumentRenewalTimelineStatusResponse.Timeline timeline = new DocumentRenewalTimelineStatusResponse.Timeline();
+                    timeline.setDateTime(rs.getTimestamp("actioned_at").toInstant()
+                            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString());
+                    timeline.setNote(rs.getString("note"));
+                    return timeline;
+                });
+        return rows.isEmpty() ? new DocumentRenewalTimelineStatusResponse.Timeline() : rows.get(0);
+    }
+
+    public List<DocumentRequestItemResponse> findTimelineItems(String requestId, String mobileUserUuid) {
+        return template.query("SELECT i.id, p.id AS profile_request_item_id, r.document_code, "
+                        + "m.document_master_items_code AS document_master_request_item_code, m.storage_scope, "
+                        + "NULLIF(p.document_type,'') AS document_type, NULLIF(m.document_master_items_name,'') AS document_name, "
+                        + "m.sort_order, CASE WHEN p.file_uploaded=1 THEN 1 ELSE 0 END AS file_uploaded, "
+                        + "NULLIF(p.file_path,'') AS file_path, DATE_FORMAT(p.file_uploaded_at,'%Y-%m-%dT%H:%i:%sZ') AS file_uploaded_at, "
+                        + "NULLIF(p.check_result,'') AS check_result, NULLIF(p.check_note,'') AS check_note "
+                        + "FROM m_document_request_items i JOIN m_document_request r ON r.id=i.request_id "
+                        + "JOIN m_document_master_request_item m ON m.document_master_items_code=i.document_master_request_item_code "
+                        + "LEFT JOIN m_document_profile_request_item p ON p.id=(SELECT MIN(p2.id) "
+                        + "FROM m_document_profile_request_item p2 WHERE p2.mobile_user_uuid=:mobileUserUuid "
+                        + "AND p2.document_master_request_item_code=i.document_master_request_item_code) "
+                        + "WHERE i.request_id=:requestId AND r.mobile_user_uuid=:mobileUserUuid AND r.is_active='YES' "
+                        + "ORDER BY m.sort_order,i.id", ownedParameters(requestId, mobileUserUuid),
+                new BeanPropertyRowMapper<>(DocumentRequestItemResponse.class));
+    }
+
+    public Map<String, List<DocumentRequestItemFileResponse>> findTimelineFiles(String requestId,
+            String mobileUserUuid, List<String> codes, boolean requestScope) {
+        if (codes.isEmpty()) return Collections.emptyMap();
+        String columns = "f.id AS file_id, f.document_type, f.slot_code, NULLIF(f.file_path,'') AS file_path, "
+                + "COALESCE(f.original_file_name,'') AS original_file_name, COALESCE(f.mime_type,'') AS mime_type, "
+                + "COALESCE(f.file_size,0) AS file_size, DATE_FORMAT(f.file_uploaded_at,'%d/%m/%Y %H:%i') AS file_uploaded_at, "
+                + "NULLIF(f.check_result,'') AS check_result, NULLIF(f.check_note,'') AS check_note, NULLIF(f.is_updated,0) AS is_updated ";
+        String sql = requestScope
+                ? "SELECT i.document_master_request_item_code AS item_code, " + columns
+                    + "FROM m_document_request_item_files f JOIN m_document_request_items i ON i.id=f.request_item_id "
+                    + "JOIN m_document_request r ON r.id=i.request_id WHERE i.request_id=:requestId "
+                    + "AND r.mobile_user_uuid=:mobileUserUuid AND r.is_active='YES' AND i.document_master_request_item_code IN (:codes) "
+                : "SELECT f.document_master_request_item_code AS item_code, " + columns
+                    + "FROM m_document_profile_request_item f WHERE f.mobile_user_uuid=:mobileUserUuid "
+                    + "AND f.document_master_request_item_code IN (:codes) ";
+        return template.query(sql + "AND f.file_uploaded=1 ORDER BY f.file_uploaded_at,f.id",
+                ownedParameters(requestId, mobileUserUuid).addValue("codes", codes), rs -> {
+                    Map<String, List<DocumentRequestItemFileResponse>> result = new HashMap<>();
+                    BeanPropertyRowMapper<DocumentRequestItemFileResponse> mapper = new BeanPropertyRowMapper<>(DocumentRequestItemFileResponse.class);
+                    int index = 0;
+                    while (rs.next()) {
+                        result.computeIfAbsent(rs.getString("item_code"), key -> new ArrayList<>()).add(mapper.mapRow(rs, index++));
+                    }
+                    return result;
+                });
     }
 
     public List<DocumentRenewalTransactionEntity> findOwnedTransactions(
@@ -402,16 +489,28 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
                                   DocumentRenewalStatus toStatus, String note, String actionedBy) {
         int inserted = template.update(
                 "INSERT INTO m_document_transaction "
-                        + "(id, request_id, action, from_status, to_status, note, actioned_by) "
-                        + "VALUES (:id, :requestId, :action, :fromStatus, :toStatus, :note, :actionedBy)",
+                        + "(id, request_id, action, from_status, to_status, note, note_mobile, note_web, actioned_by) "
+                        + "VALUES (:id, :requestId, :action, :fromStatus, :toStatus, :note, :mobileNote, :note, :actionedBy)",
                 new MapSqlParameterSource().addValue("id", UUID.randomUUID().toString())
                         .addValue("requestId", requestId).addValue("action", action.name())
                         .addValue("fromStatus", fromStatus == null ? null : fromStatus.name())
                         .addValue("toStatus", toStatus.name()).addValue("note", note)
+                        .addValue("mobileNote", mobileTransactionNote(action))
                         .addValue("actionedBy", actionedBy));
         if (inserted != 1) {
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE,
                     "Cannot append document renewal transaction");
         }
     }
+
+    private String mobileTransactionNote(DocumentRenewalAction action) {
+        switch (action) {
+            case CREATE: return "รอชำระเงิน";
+            case PAYMENT_SUCCESS: return "ชำระเงินสำเร็จ รอเจ้าหน้าที่ตรวจสอบเอกสาร";
+            case RESUBMIT: return "ส่งเอกสารแก้ไขเรียบร้อยแล้ว รอเจ้าหน้าที่ตรวจสอบ";
+            case CANCEL: return "ยกเลิกคำขอเรียบร้อยแล้ว";
+            default: return "";
+        }
+    }
+
 }
