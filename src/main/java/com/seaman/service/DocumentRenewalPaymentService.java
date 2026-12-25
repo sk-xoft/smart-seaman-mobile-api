@@ -12,11 +12,14 @@ import com.seaman.model.response.DocumentRenewalPaymentResponse;
 import com.seaman.repository.DocumentRenewalFoundationRepository;
 import com.seaman.repository.DocumentRenewalPaymentRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.servlet.http.HttpServletRequest;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -28,6 +31,9 @@ public class DocumentRenewalPaymentService {
     private final DocumentRenewalPaymentRepository paymentRepository;
     private final OmisePaymentClient omiseClient;
     private final HttpServletRequest httpServletRequest;
+
+    @Value("${payment.worker-enabled:true}")
+    private boolean workerEnabled = true;
 
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.transaction.support.TransactionTemplate paymentTransactions;
@@ -253,7 +259,12 @@ public class DocumentRenewalPaymentService {
         } finally {
             paymentRepository.releaseReconciliation(payment.getId(), owner);
         }
-        return paymentRepository.readPayment(payment.getId());
+        PaymentTransactionEntity unresolved = paymentRepository.readPayment(payment.getId());
+        if ("PROCESSING".equals(unresolved.getStatus()) && unresolved.getCreatedAt() != null
+                && unresolved.getCreatedAt().toInstant().plus(Duration.ofMinutes(15)).isBefore(Instant.now())) {
+            log.error("Payment reconciliation overdue for {}", unresolved.getId());
+        }
+        return unresolved;
     }
 
     private PaymentTransactionEntity applyCharge(PaymentTransactionEntity payment, OmiseChargeResponse charge) {
@@ -315,6 +326,9 @@ public class DocumentRenewalPaymentService {
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 30000)
     public void reconcileDuePayments() {
+        if (!workerEnabled || !omiseClient.hasSecretKey()) {
+            return;
+        }
         for (PaymentTransactionEntity payment : paymentRepository.duePayments()) {
             try {
                 reconcile(payment, false);

@@ -1,5 +1,14 @@
 # Mobile Document Renewal API Tasks
 
+## Payment configuration (2026-12-26)
+
+- [x] ตรวจโหมด Omise ตอนเริ่มแอปและตรวจ `livemode` ของ Charge ก่อนรับผลชำระเงิน
+- ตั้ง `OMISE_LIVE_MODE=false` (ค่าเริ่มต้น) สำหรับ `skey_test_` และ `true` สำหรับ `skey_live_` ก่อน deploy หากโหมดไม่ตรงหรือใส่คีย์ที่ไม่รู้จัก แอปจะเริ่มไม่ได้ หากเว้นคีย์ว่าง แอปเริ่มได้แต่ไม่สามารถสร้าง Charge
+- `PAYMENT_WORKER_ENABLED=true` เป็นค่าเริ่มต้น เมื่อปิดหรือไม่มี Secret Key งานเบื้องหลังจะข้ามการค้นหารายการทุก 30 วินาที สวิตช์นี้ไม่มีผลต่อ POST, GET หรือ webhook
+- `PAYMENT_QR_EXPIRE_MINUTES` รับ 1–1440 นาที หากเว้นว่าง ระบุค่าที่แปลงเป็นจำนวนเต็มไม่ได้ หรือระบุค่าต่ำกว่า 1 จะใช้ 15 นาที หากเกิน 1440 แอปจะเริ่มไม่ได้
+- หากตรวจสอบกับผู้ให้บริการแล้วยังได้ `PROCESSING` หลังสร้างรายการเกิน 15 นาที ให้ค้นหา `Payment reconciliation overdue for <transactionId>` ใน log ระบบจะค้นหา Charge ของรายการ `SENT` ที่ยังไม่มี Charge ID โดยไม่ส่งคำขอสร้างซ้ำ
+- ทดสอบด้วย `./mvnw -o test -Dtest=PaymentConfigurationTest,DocumentRenewalPaymentServiceTest,OmisePaymentClientTest,OmiseWebhookServiceTest,DocumentRenewalPaymentRepositoryTest` ผ่าน 46 เคส ไม่มี failure, error หรือ skip โดยไม่ได้เรียก Omise จริง
+
 อ้างอิง:
 - Requirement: `documents/mvp1/document_renewal_figma_spec.md`
 - Design/API Spec: `documents/mvp1/document_service_flow.md`

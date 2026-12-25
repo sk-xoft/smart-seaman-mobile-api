@@ -26,6 +26,44 @@ import static org.mockito.Mockito.*;
 class DocumentRenewalPaymentServiceTest {
 
     @Test
+    void workerRequiresBothEnabledFlagAndKey() {
+        DocumentRenewalPaymentRepository payments = mock(DocumentRenewalPaymentRepository.class);
+        OmisePaymentClient omise = mock(OmisePaymentClient.class);
+        DocumentRenewalPaymentService service = paymentService(null, payments, omise, null);
+        service.reconcileDuePayments();
+        verifyNoInteractions(payments);
+        when(omise.hasSecretKey()).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "workerEnabled", false);
+        service.reconcileDuePayments();
+        verifyNoInteractions(payments);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "workerEnabled", true);
+        service.reconcileDuePayments();
+        verify(payments).duePayments();
+    }
+
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void overdueSentPaymentIsLoggedWithoutCreatingAnotherCharge(org.springframework.boot.test.system.CapturedOutput output) {
+        DocumentRenewalPaymentRepository payments = mock(DocumentRenewalPaymentRepository.class);
+        OmisePaymentClient omise = mock(OmisePaymentClient.class);
+        DocumentRenewalPaymentService service = paymentService(null, payments, omise, null);
+        PaymentTransactionEntity attempt = new PaymentTransactionEntity();
+        attempt.setId("overdue-attempt");
+        attempt.setCreationState("SENT");
+        attempt.setStatus("PROCESSING");
+        attempt.setProviderReference(attempt.getId());
+        attempt.setCreatedAt(Date.from(java.time.Instant.now().minusSeconds(901)));
+        when(omise.hasSecretKey()).thenReturn(true);
+        when(payments.duePayments()).thenReturn(java.util.List.of(attempt));
+        when(payments.acquireReconciliation(eq(attempt.getId()), anyString(), eq(false))).thenReturn(true);
+        when(payments.readPayment(attempt.getId())).thenReturn(attempt);
+        service.reconcileDuePayments();
+        verify(omise).findCharge(attempt.getId(), attempt.getCreatedAt());
+        verify(omise, never()).createCharge(any(), any(), any(), any());
+        org.assertj.core.api.Assertions.assertThat(output.getAll()).contains("Payment reconciliation overdue for overdue-attempt");
+    }
+
+    @Test
     void webhookChargeMismatchUsesGoReviewRetry() throws Exception {
         DocumentRenewalFoundationRepository foundation = mock(DocumentRenewalFoundationRepository.class);
         DocumentRenewalPaymentRepository payments = mock(DocumentRenewalPaymentRepository.class);

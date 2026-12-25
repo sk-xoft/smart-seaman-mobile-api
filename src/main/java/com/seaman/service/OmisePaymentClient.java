@@ -45,12 +45,45 @@ public class OmisePaymentClient {
     @Value("${omise.secret-key:}")
     private String secretKey;
 
-    @Value("${omise.qr-expire-minutes:15}")
+    @Value("${omise.live-mode:false}")
+    private boolean liveMode;
+
     private long qrExpireMinutes = 15;
     private volatile long authUnavailableUntil;
 
+    @Value("${omise.qr-expire-minutes:15}")
+    void setQrExpireMinutes(String value) {
+        long minutes;
+        try {
+            minutes = Long.parseLong(value);
+        } catch (NumberFormatException ex) {
+            minutes = 15;
+        }
+        if (minutes > 1440) {
+            throw new IllegalArgumentException("PAYMENT_QR_EXPIRE_MINUTES must not exceed 1440");
+        }
+        qrExpireMinutes = minutes > 0 ? minutes : 15;
+    }
+
+    boolean hasSecretKey() {
+        return secretKey != null && !secretKey.trim().isEmpty();
+    }
+
+    @javax.annotation.PostConstruct
+    void validateConfiguration() {
+        if (!hasSecretKey()) {
+            return;
+        }
+        if ("unknown".equals(secretKeyType())) {
+            throw new IllegalStateException("OMISE_SECRET_KEY must be a test or live secret key");
+        }
+        if (liveMode != "skey_live".equals(secretKeyType())) {
+            throw new IllegalStateException("OMISE_LIVE_MODE does not match OMISE_SECRET_KEY");
+        }
+    }
+
     public void checkAvailable() {
-        if (secretKey == null || secretKey.trim().isEmpty() || System.currentTimeMillis() < authUnavailableUntil) {
+        if (!hasSecretKey() || System.currentTimeMillis() < authUnavailableUntil) {
             throw new BusinessException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_UNAVAILABLE", "Omise");
         }
     }
@@ -150,7 +183,7 @@ public class OmisePaymentClient {
                 && raw.path("amount").decimalValue().compareTo(amount.movePointRight(2)) == 0
                 && "THB".equalsIgnoreCase(raw.path("currency").asText())
                 && raw.path("livemode").isBoolean()
-                && raw.path("livemode").asBoolean() == secretKey.trim().startsWith("skey_live_")
+                && raw.path("livemode").asBoolean() == liveMode
                 && (reference == null || reference.equals(actualReference))
                 && (actualRequest.isEmpty() || requestNo.equals(actualRequest));
     }
