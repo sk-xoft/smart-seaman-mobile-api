@@ -1,0 +1,16 @@
+
+# <type>[optional scope][!]: <short description>
+# Use feat for features, fix for bug fixes, or docs, test, refactor,
+# perf, build, ci, chore, style, revert as appropriate.
+#
+# After a blank line, optionally explain why the change is needed.
+# After another blank line, add any footers such as Refs: #123.
+# For breaking changes, use ! before the colon or a BREAKING CHANGE: footer.
+#
+# Example
+# feat(renewal): filter requests by status
+#
+# Breaking example
+# fix(auth)!: reject tokens without an expiry
+#
+# BREAKING CHANGE: Clients must replace tokens that lack an expiry.

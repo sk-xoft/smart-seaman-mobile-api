@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Use JDK 17 and the Maven wrapper from the repository root. The compiler release in `pom.xml` and the Docker runtime both target Java 17.
 
 ## Build & Run Commands
 
@@ -17,7 +17,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 # Run a single test class
 ./mvnw test -Dtest=ClassName
 
-# Package JAR
+# Package the JAR before building the Docker image (Dockerfile uses target/*.jar)
 ./mvnw clean package
 
 # Docker build
@@ -31,29 +31,38 @@ docker run --name smart-seaman-mobile-api -d \
   xoftspace/smart-seaman-mobile-api:0.2
 ```
 
+## Git Commit Messages
+
+Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) whenever suggesting or creating commit messages, including messages supplied with `git commit -m`.
+
+- Write `<type>[optional scope][!]: <description>`, for example `fix(renewal): exclude cancelled requests from pending totals`. Omit the square brackets.
+- Use `feat` for new features and `fix` for bug fixes. See `.gitmessage` for other common types and examples.
+- Separate the optional body and footer sections with blank lines. Mark breaking changes with `!` immediately before the colon or a `BREAKING CHANGE: <description>` footer, or both.
+- Enable the editor template once per clone from the repository root with `git config --local commit.template .gitmessage`.
+
 ## Architecture Overview
 
-Spring Boot 2.6.2 REST API (Java 25) for maritime training and certification management. Stateless JWT-based auth.
+Spring Boot 2.6.2 REST API for maritime training, certification, document renewal and payments. Authentication uses stateless JWTs.
 
-**Layer structure** under `src/main/java/com/`:
+**Layer structure** under `src/main/java/com/seaman/`:
 
 | Package | Role |
 |---------|------|
-| `controller/` | REST endpoints — Auth, Profile, Documents, Forms, Banners, News, Vouchers, Courses |
+| `controller/` | REST endpoints including document renewal, delivery addresses and Omise webhooks |
 | `service/` | Business logic — mirrors controller domains, plus Email and FCM notifications |
 | `repository/` | JPA repositories for all entities |
 | `entity/` | JPA entities (User, Certificate, Course, Document, Company, etc.) |
 | `model/` | Request/Response DTOs |
 | `config/` | Spring beans — Security, DataSource, Cache, S3, Crypto, Scheduler, REST |
 | `filter/` | JWT token filter applied to all secured requests |
-| `exception/` | Global exception handler + custom exceptions |
-| `push/` | Firebase Cloud Messaging integration |
+| `controller/advice/`, `exception/` | Error handling and custom exceptions |
+| `component/`, `event/` | FCM notification delivery and event handling |
 | `utils/` | Utility helpers |
 | `constant/` | Application-wide constants |
 
 ## Key Configuration
 
-`src/main/resources/application.properties` controls all runtime config:
+Review `src/main/resources/application.properties` and the relevant configuration classes for runtime settings. Keep credentials and tokens out of examples, logs and test fixtures.
 - **Database**: MySQL via HikariCP (3–5 connections), DigitalOcean hosted
 - **Object storage**: DigitalOcean Spaces (S3-compatible), bucket `smart-seaman-bucket`
 - **Auth**: JWT with key in `application.properties`
@@ -65,11 +74,15 @@ Spring Boot 2.6.2 REST API (Java 25) for maritime training and certification man
 ## Security Model
 
 - `SecurityConfiguration.java` — CSRF disabled, CORS enabled, stateless sessions
-- `JwtTokenFilter` runs on every request; validates token and sets `SecurityContext`
-- Public endpoints: login, registration, master data, app link verification (`apple-app-site-association.json`, `assetlinks.json`)
+- Check `SecurityConfiguration.publicPaths()` for public routes. All other requests require authentication.
+- Trace JWT handling through `filter/TokenFilter.java` and `service/JwtTokenService.java`. Check `interceptor/AuthInterceptor.java` for additional access checks.
 - BCrypt password encoding
 
 ## API Change Rule
+
+For MVP1 renewal work, consult `documents/mvp1/document_service_flow.md` and the task file below. For MVP2 requirements, see `documents/mvp2/requirement_mar_2026_mvp2.md`.
+
+Find focused tests under `src/test/java/com/seaman/`. For example, run `./mvnw test -Dtest=DocumentRenewalListServiceTest` for renewal list behavior.
 
 Every time an API is created or updated:
 - Update the related documentation under `documents/`, especially task/API files such as `documents/mvp1/task/task_mobile_document_renewal_api.md` when the change belongs to MVP1 document renewal.
@@ -80,16 +93,19 @@ Every time an API is created or updated:
 
 ## Database
 
-MySQL with no Flyway/Liquibase — schema managed manually. SQL view definitions live in `src/main/resources/SQL/CreateView.sql`:
+MySQL schema changes are managed manually. Check `documents/mvp1/db_script_new_feature_v1.md` and `documents/mvp1/script/` for MVP1 migrations and seeds. Use `documents/non_prod_db_schema.md` as a non-production reference.
+
+SQL view definitions live in `src/main/resources/SQL/CreateView.sql`:
 - Course listing view
 - User notification view aggregating certificate expiry dates (18/12/6/3 months ahead)
 
-Scheduled task in `SchedulingConfig.java` refreshes notification cache daily.
+`SchedulingConfig.java` uses `cache.scheduled.notification` to schedule cache eviction.
 
 ## External Services
 
 - **DigitalOcean Spaces** — file uploads (certificates, documents, images) via AWS SDK v1 client configured in `ObjectStorageConfig.java`
-- **FCM** — push notifications via HTTP API in `push/` package
+- **FCM** — see `service/FcmNotificationService.java` and `component/FcmSendNotificationComponent.java`
+- **Omise** — payment integration and webhook processing. See `OmisePaymentClientTest` and `OmiseWebhookServiceTest` for focused tests.
 - **Gmail SMTP** — transactional email
 - **ZXing** — QR code generation
 
