@@ -65,7 +65,7 @@ Progress: 27/27 tasks
 | 21 | [x] | Close-to-expiration certification list renewal indicators | Backend | `GET /v1/documents/certification/to-expiration?offSet=0`, `DocumentControllerTest` | - |
 | 22 | [x] | Create delivery address snapshot by renewal request | Backend | `POST /v1/delivery-addresses/{requestNoOrId}`, `DeliveryAddressServiceTest` | - |
 | 23 | [x] | Delete unpaid renewal request | Backend | `DELETE /v1/documents-renewals/requests/{requestNo}`, `DocumentRenewalDeleteServiceTest`, `DocumentRenewalControllerTest` | - |
-| 24 | [x] | Hard delete renewal request and related records | Backend | `DELETE /v1/documents-renewals/requests/{requestNo}/hard`, `DocumentRenewalHardDeleteServiceTest`, `DocumentRenewalControllerTest` | - |
+| 24 | [x] | Hard delete renewal request and related records | Backend | `DELETE /v1/document-renewals/requests/{requestNo}/hard`, `DocumentRenewalFoundationRepositoryTest`, `DocumentRenewalHardDeleteServiceTest`, `DocumentRenewalControllerTest` | - |
 
 ## Supporting Status
 
@@ -1875,9 +1875,10 @@ Goal:
 - mobile user ลบ renewal request ของตัวเองแบบถาวร (hard delete) พร้อมข้อมูลที่เกี่ยวข้องทั้งหมด แยกเส้นทางจาก soft-delete (MR-MOB-23) ชัดเจน เพื่อไม่ให้ hard delete เกิดขึ้นโดยไม่ตั้งใจจาก client เดิม
 
 Scope:
-- API `DELETE /v1/documents-renewals/requests/{requestNo}/hard`
+- API `DELETE /v1/document-renewals/requests/{requestNo}/hard`
+- ต้องส่ง `Authorization: Bearer ${access_token}` และ path parameter `requestNo` ไม่มี query parameters หรือ request body
 - lock owned request row (ทุกสถานะที่ยัง `is_active = 'YES'`, ไม่จำกัดเฉพาะ `Payment Pending`)
-- hard delete แบบ cascade ตามลำดับ child → parent: `m_document_request_item_files` → `m_document_request_items` → `m_delivery` → `m_dept_submission` → `m_document_request_delivery_address` → `mobile_payment_request_state` → `mobile_payment_attempts` → `m_payment_transaction` → `m_document_transaction` → `m_document_request`
+- hard delete แบบ cascade ตามลำดับ child → parent: `m_document_request_item_files` → `m_document_request_items` → `m_delivery_transaction` → `m_delivery` → `m_dept_submission` → `m_document_request_delivery_address` → `mobile_payment_request_state` → `mobile_payment_attempts` → `m_payment_transaction` → `m_document_transaction` → `m_document_request`
 
 Out of scope:
 - soft delete (ดู MR-MOB-23)
@@ -1900,6 +1901,7 @@ Business logic:
 - normalize/validate `requestNo` เหมือน endpoint อื่น (`[A-Za-z0-9_-]+`, สูงสุด 20 ตัวอักษร, uppercase)
 - resolve owner จาก `userObject` และ lock request ผ่าน `lockOwnedRequestByNo(requestNo, mobileUserUuid)` (คืน `DATA_NOT_FOUND` ถ้าไม่พบหรือไม่ใช่เจ้าของ) — ไม่มี status guard เพิ่มเติม อนุญาตทุกสถานะที่ยัง active
 - ลบ child records ทั้งหมดที่อ้างอิง `request_id` (รวมถึง `m_document_request_item_files` ผ่าน join กับ `m_document_request_items`) ก่อนลบ `m_document_request` เอง เพื่อไม่ให้ FK constraint ติด
+- ลบ `m_delivery_transaction` ผ่าน `delivery_id = m_delivery.id` เฉพาะ `m_delivery.request_id` ของคำขอนี้ก่อนลบ `m_delivery` เพราะ FK ใช้ `ON DELETE RESTRICT` หาก SQL ล้มเหลวให้ rollback ทั้งรายการ
 - ทั้งหมดอยู่ใน `@Transactional` เดียว เพื่อ atomic cascade delete
 - ไม่บันทึก transaction/audit log เพราะ `m_document_transaction` ของ request นี้ถูกลบไปพร้อมกัน
 
@@ -1907,12 +1909,12 @@ Acceptance criteria:
 - ลบ request ของตัวเองพร้อมข้อมูลที่เกี่ยวข้องทั้งหมดสำเร็จ ไม่ว่าสถานะปัจจุบันจะเป็นอะไร (ตราบใดที่ยัง active)
 - ลบ request ของ user อื่นไม่ได้ (`DATA_NOT_FOUND`)
 - หลังลบ ไม่มีแถวเหลือใน child tables ที่เกี่ยวข้องกับ `requestId` นั้น
-- endpoint นี้แยกเส้นทางจาก soft-delete เดิม ไม่กระทบ `DELETE /v1/documents-renewals/requests/{requestNo}`
+- endpoint นี้แยกเส้นทางจาก soft-delete เดิม ไม่กระทบ `DELETE /v1/document-renewals/requests/{requestNo}`
 
 Evidence when done:
-- API example: `DELETE /v1/documents-renewals/requests/{requestNo}/hard`
-- Test classes: `DocumentRenewalHardDeleteServiceTest`, `DocumentRenewalControllerTest`
-- Test command/result: `./mvnw test -Dtest=DocumentRenewalHardDeleteServiceTest,DocumentRenewalControllerTest` และ full suite `./mvnw test` → `Tests run: 205, Failures: 0, Errors: 0, Skipped: 0`
+- API example: `DELETE /v1/document-renewals/requests/{requestNo}/hard`
+- Test classes: `DocumentRenewalFoundationRepositoryTest`, `DocumentRenewalHardDeleteServiceTest`, `DocumentRenewalControllerTest`
+- Test command/result: `./mvnw test -Dtest=DocumentRenewalFoundationRepositoryTest,DocumentRenewalHardDeleteServiceTest,DocumentRenewalControllerTest` → `Tests run: 28, Failures: 0, Errors: 0, Skipped: 0`
 - Files changed: `Routes`, `DocumentRenewalAction`, `DocumentRenewalController`, `DocumentRenewalHardDeleteService`, `DocumentRenewalFoundationRepository`
 
 Response fields:
@@ -1932,7 +1934,7 @@ Response fields:
 
 ```bash
 curl --request DELETE \
-  --url "${base_url}/v1/documents-renewals/requests/260700001/hard" \
+  --url "${base_url}/v1/document-renewals/requests/260700001/hard" \
   --header "Authorization: Bearer ${access_token}" \
   --header "Accept-Language: TH"
 ```

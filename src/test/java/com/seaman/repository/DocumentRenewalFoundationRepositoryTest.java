@@ -31,6 +31,22 @@ class DocumentRenewalFoundationRepositoryTest {
         ReflectionTestUtils.setField(repository, "template", template);
     }
 
+    @Test
+    void hardDeleteRemovesOnlyRequestDeliveryHistoryBeforeDeliveries() {
+        when(template.update(anyString(), any(MapSqlParameterSource.class))).thenReturn(1);
+
+        repository.hardDeleteRequest("request-id");
+
+        var order = inOrder(template);
+        var params = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        order.verify(template).update(eq("DELETE t FROM m_delivery_transaction t "
+                + "INNER JOIN m_delivery d ON d.id = t.delivery_id "
+                + "WHERE d.request_id = :requestId"), params.capture());
+        assertEquals("request-id", params.getValue().getValue("requestId"));
+        order.verify(template).update(eq("DELETE FROM m_delivery WHERE request_id = :requestId"),
+                same(params.getValue()));
+    }
+
     @SuppressWarnings("unchecked")
     @Test
     void activeStatusLookupUsesStatusCode() {

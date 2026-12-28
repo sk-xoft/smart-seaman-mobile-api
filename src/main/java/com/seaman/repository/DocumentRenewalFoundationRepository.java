@@ -303,6 +303,10 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
                 "DELETE FROM m_document_request_items WHERE request_id = :requestId",
                 requestIdParam);
         template.update(
+                "DELETE t FROM m_delivery_transaction t "
+                        + "INNER JOIN m_delivery d ON d.id = t.delivery_id "
+                        + "WHERE d.request_id = :requestId", requestIdParam);
+        template.update(
                 "DELETE FROM m_delivery WHERE request_id = :requestId", requestIdParam);
         template.update(
                 "DELETE FROM m_dept_submission WHERE request_id = :requestId", requestIdParam);
