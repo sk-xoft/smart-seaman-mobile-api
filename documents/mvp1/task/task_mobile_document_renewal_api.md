@@ -2113,13 +2113,24 @@ The successful response has `code`, `description`, and `data` containing
 `requestNo`, `documentMobileStatusCode`, `timeline` (`date_time` in UTC RFC3339,
 `note` from the latest `note_mobile`), and `items`. Missing history returns two
 empty timeline strings. DOCUMENT_REVIEW returns `DocumentRequestItemResponse`
-items with profile or request file metadata, batched by scope. Status follows Go
-rules: MISSING, NEED_FIX (any uploaded file marked fix), COMPLETE (valid required
-slots), or INCOMPLETE. Other stages have empty items. DELIVERED includes
+items with profile or request file metadata, batched by scope. Each item exposes `approveStatus` and
+`note` from `m_document_request_items` when non-null, separate from file
+`checkNote` and transaction `timeline.note`. For both PROFILE and REQUEST,
+evaluate in order:
+
+1. No files → `MISSING`.
+2. Item approval FIX or any file marked fix → `NEED_FIX`.
+3. Missing required file slots → `INCOMPLETE`.
+4. Exact PASS → `COMPLETE`. All other approvals, including null, → `PENDING`.
+
+Only DOCUMENT_REVIEW returns `data.isPassed`, true only when all items are
+COMPLETE. A failed review returns HTTP 200 with false and item details.
+This GET does not change the request status. Other stages have empty items.
+DELIVERED includes
 `trackingNo` and `tracking` (status, provider, events, lastUpdated), optionally
 calling Thailand Post when `THAILAND_POST_TOKEN_KEY` is configured; base URL
 can be supplied using `THAILAND_POST_API_URL`. Provider errors return UNAVAILABLE.
-The API exposes only mobile notes; historical NULL notes appear empty. New Java
+Transaction history exposes only mobile notes. Historical NULL transaction notes appear empty. New Java
 transactions persist channel-specific notes for draft, payment, resubmit and cancel.
 
 ```bash
@@ -2130,10 +2141,12 @@ curl --request GET \
 
 Apply `script/90_19_migrate_document_transaction_channel_notes.sql` only if Go
 migration 004 or equivalent columns have not already been applied. Fresh schema
-includes both columns. User executes database scripts. Focused test command:
-`./mvnw test -Dtest=DocumentRenewalTimelineServiceTest`. Test cases added for
-latest mobile note, scope-specific files, stage filtering, invalid input and JSON
-contract. User-run Surefire report dated 2026-12-19 confirms all 7 timeline service tests passed, with no failures, errors or skips. Database deployment remains user-managed.
+includes both columns. User executes database scripts.
+
+Verification on 2026-12-30 with JDK 17 passed all 22 tests (12 service, 10 repository)
+with no failures, errors or skips, including mixed approvals and owner-scoped SQL.
+
+`./mvnw test -Dtest=DocumentRenewalTimelineServiceTest,DocumentRenewalFoundationRepositoryTest`
 
 ## Remaining Work
 

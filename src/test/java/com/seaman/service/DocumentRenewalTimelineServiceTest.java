@@ -51,9 +51,11 @@ class DocumentRenewalTimelineServiceTest {
         timeline.setNote("Documents received");
         when(repository.latestTimelineStatus("request-id", "user-uuid", "DOCUMENT_REVIEW")).thenReturn(timeline);
         com.seaman.model.response.DocumentRequestItemResponse profile = new com.seaman.model.response.DocumentRequestItemResponse();
+        profile.setApproveStatus("PASS");
         profile.setStorageScope("PROFILE");
         profile.setDocumentMasterRequestItemCode("MRI001");
         com.seaman.model.response.DocumentRequestItemResponse support = new com.seaman.model.response.DocumentRequestItemResponse();
+        support.setApproveStatus("PASS");
         support.setStorageScope("REQUEST");
         support.setDocumentMasterRequestItemCode("MRI002");
         com.seaman.model.response.DocumentRequestItemFileResponse front = new com.seaman.model.response.DocumentRequestItemFileResponse();
@@ -76,6 +78,41 @@ class DocumentRenewalTimelineServiceTest {
         assertEquals("2026-10-31T10:30:00Z", json.path("timeline").path("date_time").asText());
         assertEquals(2, json.path("timeline").size());
         assertFalse(json.has("tracking"));
+        assertEquals(false, json.get("isPassed").booleanValue());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "PASS, COMPLETE", "FIX, NEED_FIX", "PENDING, PENDING", ", PENDING", "UNKNOWN, PENDING"
+    })
+    void everyItemNeedsApproval(String approval, String expected) {
+        var owned = new DocumentRenewalRequestEntity();
+        owned.setId("request-id");
+        when(repository.findOwnedRequestByNo("260700001", "user-uuid")).thenReturn(owned);
+        var profile = new com.seaman.model.response.DocumentRequestItemResponse();
+        profile.setStorageScope("PROFILE");
+        profile.setDocumentMasterRequestItemCode("MRI002");
+        profile.setApproveStatus(approval);
+        profile.setNote("Review note");
+        var support = new com.seaman.model.response.DocumentRequestItemResponse();
+        support.setStorageScope("REQUEST");
+        support.setDocumentMasterRequestItemCode("MRI003");
+        support.setApproveStatus("PASS");
+        var file = new com.seaman.model.response.DocumentRequestItemFileResponse();
+        file.setDocumentType("GENERAL");
+        file.setSlotCode("MAIN");
+        when(repository.findTimelineItems("request-id", "user-uuid")).thenReturn(java.util.List.of(profile, support));
+        when(repository.findTimelineFiles("request-id", "user-uuid", java.util.List.of("MRI002"), false))
+                .thenReturn(java.util.Map.of("MRI002", java.util.List.of(file)));
+        when(repository.findTimelineFiles("request-id", "user-uuid", java.util.List.of("MRI003"), true))
+                .thenReturn(java.util.Map.of("MRI003", java.util.List.of(file)));
+
+        var response = service.timelineStatus("260700001", "DOCUMENT_REVIEW");
+        assertEquals("PASS".equals(approval), response.getIsPassed());
+        assertEquals(expected, response.getItems().get(0).getDocumentStatus());
+        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(response);
+        assertEquals("Review note", json.at("/items/0/note").asText());
+        assertEquals(approval, json.at("/items/0/approveStatus").asText(null));
     }
 
     @Test
@@ -86,6 +123,7 @@ class DocumentRenewalTimelineServiceTest {
         when(repository.latestTimelineStatus("request-id", "user-uuid", "DELIVERING"))
                 .thenReturn(new com.seaman.model.response.DocumentRenewalTimelineStatusResponse.Timeline());
         com.seaman.model.response.DocumentRenewalTimelineStatusResponse response = service.timelineStatus("260700001", "DELIVERING");
+        assertNull(response.getIsPassed());
         assertTrue(response.getItems().isEmpty());
         assertEquals("", response.getTimeline().getDateTime());
         verify(repository, never()).findTimelineItems(anyString(), anyString());

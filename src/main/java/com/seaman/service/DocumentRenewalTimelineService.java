@@ -83,7 +83,9 @@ public class DocumentRenewalTimelineService {
         response.setDocumentMobileStatusCode(code);
         response.setTimeline(repository.latestTimelineStatus(request.getId(), userUuid, code));
         if ("DOCUMENT_REVIEW".equals(code)) {
-            response.setItems(reviewItems(request.getId(), userUuid));
+            List<DocumentRequestItemResponse> items = reviewItems(request.getId(), userUuid);
+            response.setItems(items);
+            response.setIsPassed(items.stream().allMatch(item -> "COMPLETE".equals(item.getDocumentStatus())));
         } else if ("DELIVERED".equals(code)) {
             List<DeliveryEntity> deliveries = repository.findOwnedDeliveries(request.getId(), userUuid);
             String trackingNo = deliveries.isEmpty() || deliveries.get(0).getTrackingNo() == null
@@ -109,7 +111,13 @@ public class DocumentRenewalTimelineService {
             boolean requestScope = "REQUEST".equals(item.getStorageScope());
             List<DocumentRequestItemFileResponse> files = (requestScope ? requests : profiles)
                     .getOrDefault(item.getDocumentMasterRequestItemCode(), Collections.emptyList());
-            item.setDocumentStatus(documentStatus(item.getDocumentMasterRequestItemCode(), files));
+            String status = documentStatus(item.getDocumentMasterRequestItemCode(), files);
+            if ("FIX".equals(item.getApproveStatus()) && !files.isEmpty()) {
+                status = "NEED_FIX";
+            } else if ("COMPLETE".equals(status) && !"PASS".equals(item.getApproveStatus())) {
+                status = "PENDING";
+            }
+            item.setDocumentStatus(status);
             if (!files.isEmpty()) item.setFiles(files);
             if (requestScope) {
                 item.setFileUploaded(files.isEmpty() ? 0 : 1);

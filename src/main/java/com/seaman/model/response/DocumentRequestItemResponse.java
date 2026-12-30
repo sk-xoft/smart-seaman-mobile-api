@@ -17,6 +17,8 @@ public class DocumentRequestItemResponse {
     private String documentType;
     private String documentName;
     private String documentStatus;
+    private String approveStatus;
+    private String note;
     private Integer sortOrder;
     private Integer fileUploaded;
     private String filePath;

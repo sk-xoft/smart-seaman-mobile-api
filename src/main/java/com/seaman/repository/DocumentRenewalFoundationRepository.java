@@ -375,7 +375,7 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
     }
 
     public List<DocumentRequestItemResponse> findTimelineItems(String requestId, String mobileUserUuid) {
-        return template.query("SELECT i.id, p.id AS profile_request_item_id, r.document_code, "
+        return template.query("SELECT i.id, i.approve_status, i.note, p.id AS profile_request_item_id, r.document_code, "
                         + "m.document_master_items_code AS document_master_request_item_code, m.storage_scope, "
                         + "NULLIF(p.document_type,'') AS document_type, NULLIF(m.document_master_items_name,'') AS document_name, "
                         + "m.sort_order, CASE WHEN p.file_uploaded=1 THEN 1 ELSE 0 END AS file_uploaded, "

@@ -32,6 +32,19 @@ class DocumentRenewalFoundationRepositoryTest {
     }
 
     @Test
+    void timelineReadsApprovalAndNoteForOwnedRequest() {
+        repository.findTimelineItems("request-id", "user-uuid");
+        var sql = ArgumentCaptor.forClass(String.class);
+        var params = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(template).query(sql.capture(), params.capture(), any(RowMapper.class));
+        assertTrue(sql.getValue().contains("i.approve_status"));
+        assertTrue(sql.getValue().contains("i.note"));
+        assertTrue(sql.getValue().contains("r.mobile_user_uuid=:mobileUserUuid"));
+        assertEquals("user-uuid", params.getValue().getValue("mobileUserUuid"));
+        assertEquals("request-id", params.getValue().getValue("requestId"));
+    }
+
+    @Test
     void hardDeleteRemovesOnlyRequestDeliveryHistoryBeforeDeliveries() {
         when(template.update(anyString(), any(MapSqlParameterSource.class))).thenReturn(1);
 

@@ -14,6 +14,7 @@ import java.util.List;
 public class DocumentRenewalTimelineStatusResponse {
     private String requestNo;
     private String documentMobileStatusCode;
+    private Boolean isPassed;
     private Timeline timeline = new Timeline();
     private List<DocumentRequestItemResponse> items = new ArrayList<>();
     private String trackingNo;
