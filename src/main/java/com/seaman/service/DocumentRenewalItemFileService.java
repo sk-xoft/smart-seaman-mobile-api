@@ -20,6 +20,7 @@ import java.util.Locale;
 public class DocumentRenewalItemFileService {
     private final DocumentRenewalFoundationRepository repository;
     private final DocumentRenewalRequestItemFileService requestItemFileService;
+    private final DocumentRenewalResubmitService resubmitService;
     private final HttpServletRequest httpServletRequest;
 
     @Transactional
@@ -29,8 +30,9 @@ public class DocumentRenewalItemFileService {
         String requestNo = normalize(requestNoInput, "requestNo", 20);
         String documentRequestItemCode = normalize(
                 documentRequestItemCodeInput, "documentRequestItemCode", 10);
+        String userUuid = currentUserUuid();
         RenewalRequestItemEntity item = repository.lockOwnedRequestItem(
-                requestNo, documentRequestItemCode, currentUserUuid());
+                requestNo, documentRequestItemCode, userUuid);
         boolean paymentPending = DocumentRenewalStatus.PAYMENT_PENDING.getMasterNameEn()
                 .equals(item.getStatusNameEn());
         boolean applicantCorrection = DocumentRenewalStatus.PENDING_APPLICANT_CORRECTION.getMasterNameEn()
@@ -44,7 +46,11 @@ public class DocumentRenewalItemFileService {
         if (!"FIX".equals(item.getApproveStatus())) {
             throw new BusinessException(AppStatus.INVALID_FORMAT, "documentRequestItemStatus");
         }
-        return withRequestContext(item, uploadToRequestScope(item, documentType, slotCode, file));
+        DocumentRequestItemUploadResponse response = uploadToRequestScope(item, documentType, slotCode, file);
+        if (Boolean.TRUE.equals(response.getComplete())) {
+            resubmitService.afterCorrectionUpload(item, userUuid);
+        }
+        return withRequestContext(item, response);
     }
 
     private DocumentRequestItemUploadResponse uploadToRequestScope(

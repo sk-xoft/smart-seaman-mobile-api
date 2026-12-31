@@ -124,6 +124,25 @@ class DocumentRenewalFoundationRepositoryTest {
     }
 
     @Test
+    void resetsOnlyTheCorrectedFixItemAndAppendsSuccessOnce() {
+        when(template.update(anyString(), any(MapSqlParameterSource.class))).thenReturn(1);
+        assertTrue(repository.resetCorrectedItemForReview("request-id", "item-id"));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<MapSqlParameterSource> params = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(template).update(sql.capture(), params.capture());
+        assertEquals("(อัพโหลดใหม่สำเร็จ)", params.getValue().getValue("suffix"));
+        assertTrue(sql.getValue().contains("approve_status = 'PENDING'"));
+        assertTrue(sql.getValue().contains("RTRIM(note) LIKE CONCAT('%', :suffix)"));
+        assertTrue(sql.getValue().contains("CONCAT_WS(' ', NULLIF(RTRIM(note), ''), :suffix)"));
+        assertTrue(sql.getValue().contains("i.request_id = :requestId AND i.id = :itemId"));
+        assertTrue(sql.getValue().contains("i.approve_status = 'FIX'"));
+        assertTrue(sql.getValue().contains("f.request_item_id = i.id"));
+        assertTrue(sql.getValue().contains("f.is_updated = 1"));
+        assertTrue(sql.getValue().contains("f.check_result <> 'fix'"));
+    }
+
+    @Test
     void correctionCompletenessRequiresUpdatedValidRequestScopedFilesRegardlessOfStorageScope() {
         when(template.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Integer.class)))
                 .thenReturn(0);

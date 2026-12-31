@@ -4,6 +4,7 @@ import com.seaman.constant.AppStatus;
 import com.seaman.constant.DocumentRenewalAction;
 import com.seaman.constant.DocumentRenewalStatus;
 import com.seaman.entity.DocumentRenewalRequestEntity;
+import com.seaman.entity.RenewalRequestItemEntity;
 import com.seaman.entity.UsersEntity;
 import com.seaman.event.DocumentRenewalResubmittedEvent;
 import com.seaman.exception.BusinessException;
@@ -12,6 +13,7 @@ import com.seaman.repository.DocumentRenewalFoundationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.servlet.http.HttpServletRequest;
@@ -42,22 +44,34 @@ public class DocumentRenewalResubmitService {
             throw new BusinessException(AppStatus.MISSING_PARAMETER, "correctedDocumentItems");
         }
 
-        String targetStatusId = repository.findActiveStatusId(
-                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW);
         repository.resetFixItemsForReview(request.getId());
-        repository.markResubmitted(request.getId());
-        repository.updateStatus(request.getId(), request.getDocumentStatusId(), targetStatusId);
-        repository.appendTransaction(request.getId(), DocumentRenewalAction.RESUBMIT,
-                DocumentRenewalStatus.PENDING_APPLICANT_CORRECTION,
-                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW,
-                "Corrected documents resubmitted", user.getMobileUuid());
-        eventPublisher.publishEvent(
-                new DocumentRenewalResubmittedEvent(user.getMobileUuid(), requestNo));
-
+        sendForReview(request.getId(), request.getDocumentStatusId(), requestNo, user.getMobileUuid());
         return new DocumentRenewalResubmitResponse(requestNo,
                 DocumentRenewalStatus.PENDING_APPLICANT_CORRECTION.name(),
                 DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW.name(),
                 DocumentRenewalAction.RESUBMIT.name());
+    }
+
+    // The upload transaction already holds the owned request and item locks.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void afterCorrectionUpload(RenewalRequestItemEntity item, String userUuid) {
+        if (repository.resetCorrectedItemForReview(item.getRequestId(), item.getId())
+                && repository.countFixItems(item.getRequestId()) == 0) {
+            sendForReview(item.getRequestId(), item.getDocumentStatusId(), item.getRequestNo(), userUuid);
+        }
+    }
+
+    private void sendForReview(String requestId, String statusId, String requestNo, String userUuid) {
+        String targetStatusId = repository.findActiveStatusId(
+                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW);
+        repository.markResubmitted(requestId);
+        repository.updateStatus(requestId, statusId, targetStatusId);
+        repository.appendTransaction(requestId, DocumentRenewalAction.RESUBMIT,
+                DocumentRenewalStatus.PENDING_APPLICANT_CORRECTION,
+                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW,
+                "Corrected documents resubmitted", userUuid);
+        eventPublisher.publishEvent(
+                new DocumentRenewalResubmittedEvent(userUuid, requestNo));
     }
 
     private UsersEntity currentUser() {

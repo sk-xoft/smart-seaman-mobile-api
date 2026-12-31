@@ -126,7 +126,11 @@ public class DocumentRenewalDetailService {
         item.setSortOrder(row.getSortOrder());
         item.setFileUploaded(fileUploaded);
         item.setCheckResult(checkResult(row.getApproveStatus()));
-        if ("FIX".equals(row.getApproveStatus())) item.setCheckNote(row.getNote());
+        if ("FIX".equals(row.getApproveStatus())
+                || ("PENDING".equals(row.getApproveStatus()) && row.getNote() != null
+                && row.getNote().stripTrailing().endsWith(RenewalRequestItemEntity.REUPLOAD_SUFFIX))) {
+            item.setCheckNote(row.getNote());
+        }
         item.setIsUpdated(updated);
         item.setFiles(mappedFiles);
         return item;

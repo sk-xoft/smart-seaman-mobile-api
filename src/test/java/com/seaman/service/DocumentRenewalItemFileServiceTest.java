@@ -1,6 +1,9 @@
 package com.seaman.service;
 
+import com.seaman.constant.DocumentRenewalAction;
 import com.seaman.constant.DocumentRenewalStatus;
+import com.seaman.event.DocumentRenewalResubmittedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.seaman.entity.RenewalRequestItemEntity;
 import com.seaman.entity.UsersEntity;
 import com.seaman.exception.BusinessException;
@@ -24,6 +27,7 @@ class DocumentRenewalItemFileServiceTest {
     @Mock DocumentRenewalRequestItemFileService requestItemFileService;
     @Mock HttpServletRequest request;
     @Mock MultipartFile file;
+    @Mock ApplicationEventPublisher publisher;
 
     private DocumentRenewalItemFileService service;
     private String requestNo;
@@ -31,12 +35,55 @@ class DocumentRenewalItemFileServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DocumentRenewalItemFileService(repository, requestItemFileService, request);
+        service = new DocumentRenewalItemFileService(repository, requestItemFileService,
+                new DocumentRenewalResubmitService(repository, request, publisher), request);
         requestNo = "260700001";
         documentRequestItemCode = "MRI001";
         UsersEntity user = new UsersEntity();
         user.setMobileUuid("user-uuid");
         lenient().when(request.getAttribute("userObject")).thenReturn(user);
+    }
+
+    private void prepareCorrection() {
+        RenewalRequestItemEntity item = correctionItem("FIX");
+        item.setDocumentMasterRequestItemCode("MRI004");
+        item.setDocumentStatusId("correction-id");
+        item.setNote("เอกสารไม่ชัดเจน");
+        when(repository.lockOwnedRequestItem(requestNo, "MRI004", "user-uuid")).thenReturn(item);
+        DocumentRequestItemUploadResponse upload = new DocumentRequestItemUploadResponse();
+        upload.setComplete(true);
+        when(requestItemFileService.upload("request-item-id", "MRI004", "GENERAL", "MAIN", file))
+                .thenReturn(upload);
+        when(repository.resetCorrectedItemForReview("request-id", "request-item-id")).thenReturn(true);
+    }
+
+    @Test
+    void lastCorrectionAutomaticallyReturnsRequestToReview() {
+        prepareCorrection();
+        when(repository.findActiveStatusId(DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW))
+                .thenReturn("review-id");
+
+        assertEquals(requestNo, service.upload(requestNo, "MRI004", "GENERAL", "MAIN", file).getRequestNo());
+
+        verify(repository).markResubmitted("request-id");
+        verify(repository).updateStatus("request-id", "correction-id", "review-id");
+        verify(repository).appendTransaction("request-id", DocumentRenewalAction.RESUBMIT,
+                DocumentRenewalStatus.PENDING_APPLICANT_CORRECTION,
+                DocumentRenewalStatus.PENDING_DOCUMENT_REVIEW,
+                "Corrected documents resubmitted", "user-uuid");
+        verify(publisher).publishEvent(any(DocumentRenewalResubmittedEvent.class));
+    }
+
+    @Test
+    void correctedItemReturnsToPendingWhileOtherFixesRemain() {
+        prepareCorrection();
+        when(repository.countFixItems("request-id")).thenReturn(1);
+
+        service.upload(requestNo, "MRI004", "GENERAL", "MAIN", file);
+
+        verify(repository).resetCorrectedItemForReview("request-id", "request-item-id");
+        verify(repository, never()).markResubmitted(anyString());
+        verifyNoInteractions(publisher);
     }
 
     @Test
@@ -54,6 +101,7 @@ class DocumentRenewalItemFileServiceTest {
         assertEquals("260700001", expected.getRequestNo());
         verify(requestItemFileService).upload(
                 "request-item-id", "MRI001", "ID_CARD", "FRONT", file);
+        verify(repository, never()).resetCorrectedItemForReview(anyString(), anyString());
     }
 
     @Test
@@ -84,6 +132,7 @@ class DocumentRenewalItemFileServiceTest {
         when(repository.lockOwnedRequestItem(
                 requestNo, documentRequestItemCode, "user-uuid")).thenReturn(item);
         DocumentRequestItemUploadResponse expected = new DocumentRequestItemUploadResponse();
+        expected.setComplete(true);
         when(requestItemFileService.upload("request-item-id", "MRI001", "ID_CARD", "FRONT", file))
                 .thenReturn(expected);
 
@@ -93,6 +142,7 @@ class DocumentRenewalItemFileServiceTest {
         assertEquals("260700001", expected.getRequestNo());
         verify(requestItemFileService).upload(
                 "request-item-id", "MRI001", "ID_CARD", "FRONT", file);
+        verify(repository, never()).resetCorrectedItemForReview(anyString(), anyString());
     }
 
     @Test

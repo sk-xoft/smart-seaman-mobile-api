@@ -183,6 +183,20 @@ class DocumentRenewalDetailServiceTest {
     }
 
     @Test
+    void showsOriginalReasonWithSuccessMessageWhileAwaitingReview() {
+        RenewalRequestItemEntity item = new RenewalRequestItemEntity();
+        item.setId("item-id");
+        item.setDocumentMasterRequestItemCode("MRI004");
+        item.setApproveStatus("PENDING");
+        item.setNote("เอกสารไม่ชัดเจน (อัพโหลดใหม่สำเร็จ)");
+        when(foundationRepository.findOwnedRequestItem("260700001", "MRI004", "user-uuid"))
+                .thenReturn(item);
+
+        assertEquals("เอกสารไม่ชัดเจน (อัพโหลดใหม่สำเร็จ)",
+                service.previewItem("260700001", "MRI004").getCheckNote());
+    }
+
+    @Test
     void previewsOneRequestScopedItemFromRequestItemFiles() throws Exception {
         RenewalRequestItemEntity item = new RenewalRequestItemEntity();
         item.setId("request-item-id");

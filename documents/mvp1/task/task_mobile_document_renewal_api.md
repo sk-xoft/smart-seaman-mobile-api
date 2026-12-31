@@ -769,6 +769,7 @@ Acceptance criteria:
 - mobile เห็นเฉพาะรายละเอียดของ current status
 - `status.mobileStatus` เป็น nested mobile-facing status เหมือน list API
 - rejected item แสดง `checkNote` ชัดเจน
+- รายละเอียดคำขอและ preview แสดง `note` ของรายการที่อัปโหลดแก้ไขสำเร็จผ่าน `checkNote` ขณะรอตรวจ `PENDING` ตาม MR-MOB-08
 - delivery data แสดงเฉพาะ status ที่เกี่ยวกับการจัดส่ง
 - ไม่คืน object-storage key ถาวร
 
@@ -984,14 +985,24 @@ Acceptance criteria:
 - DB rollback หลัง upload ต้อง cleanup orphan object
 - ไม่ใช้ชื่อไฟล์จาก client เป็น storage key โดยตรง
 
+- [x] เมื่อแก้ไฟล์ครบตามเกณฑ์ resubmit ของรายการนั้น เปลี่ยนเฉพาะรายการนั้นจาก `FIX` เป็น `PENDING` เก็บ `note` เดิมและต่อท้ายด้วย ` (อัพโหลดใหม่สำเร็จ)` เพียงครั้งเดียว เช่น `เอกสารไม่ชัดเจน (อัพโหลดใหม่สำเร็จ)` พร้อมล้างผลตรวจเดิมของไฟล์ที่แทนที่ หากยังแก้ไม่ครบให้คง `FIX`
+- [x] เมื่อไม่เหลือ `FIX` เปลี่ยนคำขอเป็น `PENDING_DOCUMENT_REVIEW` พร้อมบันทึก `RESUBMIT` และแจ้งเตือนหลัง commit หากยังมีรายการอื่นต้องแก้ คำขอคง `PENDING_APPLICANT_CORRECTION`
+- Mobile ไม่ต้องเรียก `/resubmit` ซ้ำหลังส่งกลับอัตโนมัติ การเรียกซ้ำจะได้ `INVALID_FORMAT` ที่ `documentStatus`
+
+API contract:
+- ใช้ `Authorization: Bearer ${access_token}` ของเจ้าของคำขอที่ active เท่านั้น ระบุ `Accept-Language: TH` สำหรับภาษาไทย ไม่มี query parameter
+- Path `requestNo` ยาวไม่เกิน 20 และ `documentRequestItemCode` ไม่เกิน 10 ตัว อนุญาต A-Z, a-z, 0-9, _ และ - เท่านั้น
+- Body `multipart/form-data` ต้องมี `documentType`, `slotCode` และ `file` (JPEG, PNG หรือ PDF ขนาดมากกว่า 0 ถึง 10 MiB) ใช้ `GENERAL/MAIN` สำหรับ MRI004 และรายการทั่วไป ส่วน MRI001 ใช้ `ID_CARD` แบบ FRONT + BACK หรือ MAIN หรือ `PASSPORT/MAIN`
+- HTTP 200 คืน `{code, description, data: {requestId, requestNo, requestItemFileId, itemCode, storageScope, documentType, complete, files[]}}` โดย `complete` บอกความครบของไฟล์รายการนี้ อ่านสถานะล่าสุดจากรายละเอียดคำขอ
+- ไม่พบรายการของเจ้าของหรือ master ที่ใช้งานได้คืน `DATA_NOT_FOUND` สถานะไม่อนุญาต รูปแบบ path คู่ประเภท/ช่อง หรือไฟล์ไม่ถูกต้องคืน `INVALID_FORMAT` หากอัปโหลดหรือบันทึกสถานะล้มเหลวให้ rollback ทั้ง transaction
+
 Evidence when done:
-- Test class: `DocumentRenewalItemFileServiceTest`
-- Latest recorded focused result: `./mvnw test -Dtest=DocumentRenewalItemFileServiceTest,DocumentRenewalDetailServiceTest,DocumentRenewalFoundationRepositoryTest,DocumentRenewalResubmitServiceTest,DocumentRenewalControllerTest` passed, `Tests run: 41, Failures: 0, Errors: 0, Skipped: 0`
+- Test classes and latest focused result (JDK 17): `./mvnw test -Dtest=DocumentRenewalItemFileServiceTest,DocumentRenewalDetailServiceTest,DocumentRenewalFoundationRepositoryTest,DocumentRenewalResubmitServiceTest,DocumentRenewalControllerTest,DocumentRenewalRequestItemFileServiceTest` passed, `Tests run: 67, Failures: 0, Errors: 0, Skipped: 0`
 - API example: `POST /v1/document-renewals/{requestNo}/items/{documentRequestItemCode}/file`
 
 ```bash
 curl --request POST \
-  --url "${base_url}/v1/document-renewals/${request_no}/items/${document_request_item_code}/file" \
+  --url "${base_url}/v1/document-renewals/${request_no}/items/MRI004/file" \
   --header "Authorization: Bearer ${access_token}" \
   --header "Accept-Language: TH" \
   --form "documentType=GENERAL" \

@@ -150,18 +150,18 @@ class DocumentRenewalControllerTest {
         HttpServletRequest request = mock(HttpServletRequest.class);
         MultipartFile file = mock(MultipartFile.class);
         DocumentRequestItemUploadResponse data = new DocumentRequestItemUploadResponse();
-        data.setProfileRequestItemId("profile-item-id");
-        when(files.upload("260700001", "MRI002", "GENERAL", "MAIN", file)).thenReturn(data);
+        data.setRequestItemFileId("request-file-id");
+        when(files.upload("260700001", "MRI004", "GENERAL", "MAIN", file)).thenReturn(data);
         when(messages.getMessageDescription(eq(AppStatus.SUCCESS_CODE), any())).thenReturn("Success");
         DocumentRenewalController controller =
                 new DocumentRenewalController(
                         renewal, messages, create, files, resubmit, list, timeline, mock(DocumentRenewalStageService.class), detail, payment, mock(DocumentRenewalMobileService.class), mock(DocumentRenewalDeleteService.class), mock(DocumentRenewalHardDeleteService.class));
 
         ResponseEntity<SuccessResponse<DocumentRequestItemUploadResponse>> response =
-                controller.uploadItemFile(request, "260700001", "MRI002", "GENERAL", "MAIN", file);
+                controller.uploadItemFile(request, "260700001", "MRI004", "GENERAL", "MAIN", file);
 
-        assertEquals("profile-item-id", response.getBody().getData().getProfileRequestItemId());
-        verify(files).upload("260700001", "MRI002", "GENERAL", "MAIN", file);
+        assertEquals("request-file-id", response.getBody().getData().getRequestItemFileId());
+        verify(files).upload("260700001", "MRI004", "GENERAL", "MAIN", file);
     }
 
     @Test

@@ -164,7 +164,7 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
     private RenewalRequestItemEntity findOwnedRequestItem(
             String requestNo, String documentRequestItemCode, String mobileUserUuid, boolean lock) {
         List<RenewalRequestItemEntity> rows = template.query(
-                "SELECT i.*, s.name_en AS status_name_en, m.storage_scope, "
+                "SELECT i.*, r.document_status_id, s.name_en AS status_name_en, m.storage_scope, "
                         + "m.document_master_items_name AS document_name_th, "
                         + "m.document_master_items_name AS document_name_en, m.sort_order "
                         + "FROM m_document_request_items i "
@@ -194,9 +194,11 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
         return count == null ? 0 : count;
     }
 
-    public int countIncompleteCorrectedFixItems(String requestId, String mobileUserUuid) {
-        String sql = "SELECT COUNT(*) FROM m_document_request_items i "
-                + "WHERE i.request_id = :requestId AND i.approve_status = 'FIX' AND NOT ("
+    private static final String RESET_FOR_REVIEW =
+            "SET approve_status = 'PENDING', note = CASE WHEN RTRIM(note) LIKE CONCAT('%', :suffix) "
+                    + "THEN note ELSE CONCAT_WS(' ', NULLIF(RTRIM(note), ''), :suffix) END, updated_at = NOW() ";
+
+    private static final String CORRECTED_FILES = "("
                 + "(i.document_master_request_item_code = 'MRI001' AND ("
                 + "((SELECT COUNT(DISTINCT f.slot_code) FROM m_document_request_item_files f "
                 + "WHERE f.request_item_id = i.id "
@@ -219,6 +221,19 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
                 + "AND f.document_type = 'GENERAL' AND f.slot_code = 'MAIN' "
                 + "AND f.file_uploaded = 1 AND f.is_updated = 1 "
                 + "AND (f.check_result IS NULL OR f.check_result <> 'fix'))))";
+
+    public boolean resetCorrectedItemForReview(String requestId, String itemId) {
+        return template.update("UPDATE m_document_request_items i "
+                        + RESET_FOR_REVIEW
+                        + "WHERE i.request_id = :requestId AND i.id = :itemId "
+                        + "AND i.approve_status = 'FIX' AND " + CORRECTED_FILES,
+                new MapSqlParameterSource("requestId", requestId).addValue("itemId", itemId)
+                        .addValue("suffix", RenewalRequestItemEntity.REUPLOAD_SUFFIX)) == 1;
+    }
+
+    public int countIncompleteCorrectedFixItems(String requestId, String mobileUserUuid) {
+        String sql = "SELECT COUNT(*) FROM m_document_request_items i "
+                + "WHERE i.request_id = :requestId AND i.approve_status = 'FIX' AND NOT " + CORRECTED_FILES;
         Integer count = template.queryForObject(sql,
                 new MapSqlParameterSource().addValue("requestId", requestId)
                         .addValue("mobileUserUuid", mobileUserUuid), Integer.class);
@@ -255,9 +270,10 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
 
     public void resetFixItemsForReview(String requestId) {
         int updated = template.update(
-                "UPDATE m_document_request_items SET approve_status = 'PENDING', updated_at = NOW() "
+                "UPDATE m_document_request_items " + RESET_FOR_REVIEW
                         + "WHERE request_id = :requestId AND approve_status = 'FIX'",
-                new MapSqlParameterSource("requestId", requestId));
+                new MapSqlParameterSource("requestId", requestId)
+                        .addValue("suffix", RenewalRequestItemEntity.REUPLOAD_SUFFIX));
         if (updated < 1) {
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE,
                     "documentRenewalRequestItems");
