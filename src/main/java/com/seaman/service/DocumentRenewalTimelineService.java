@@ -9,6 +9,9 @@ import com.seaman.exception.BusinessException;
 import com.seaman.model.response.DocumentRenewalTimelineItemResponse;
 import com.seaman.model.response.DocumentRenewalTimelineResponse;
 import com.seaman.model.response.DocumentRenewalTimelineStatusResponse;
+import com.seaman.model.response.DocumentRenewalTimelineStatusResponse.Tracking;
+import com.seaman.model.response.DocumentRenewalTimelineStatusResponse.TrackingEvent;
+import com.seaman.repository.DocumentRenewalFoundationRepository.DeliveryEvent;
 import com.seaman.model.response.DocumentRequestItemResponse;
 import com.seaman.model.response.DocumentRequestItemFileResponse;
 import com.seaman.entity.DeliveryEntity;
@@ -87,13 +90,36 @@ public class DocumentRenewalTimelineService {
             response.setItems(items);
             response.setIsPassed(items.stream().allMatch(item -> "COMPLETE".equals(item.getDocumentStatus())));
         } else if ("DELIVERED".equals(code)) {
+            response.setItems(null);
             List<DeliveryEntity> deliveries = repository.findOwnedDeliveries(request.getId(), userUuid);
             String trackingNo = deliveries.isEmpty() || deliveries.get(0).getTrackingNo() == null
                     ? "" : deliveries.get(0).getTrackingNo().trim();
             response.setTrackingNo(trackingNo);
-            response.setTracking(trackingService.track(trackingNo));
+            List<DeliveryEvent> events = trackingNo.isEmpty() || "0".equals(trackingNo)
+                    ? List.of()
+                    : repository.findOwnedDeliveryEvents(request.getId(), userUuid, deliveries.getFirst().getId(), trackingNo);
+            response.setTracking(events.isEmpty() ? trackingService.track(trackingNo) : storedTracking(events));
         }
         return response;
+    }
+
+    private Tracking storedTracking(List<DeliveryEvent> events) {
+        Tracking tracking = new Tracking();
+        tracking.setStatus("AVAILABLE");
+        var lastUpdated = events.getFirst().recordedAt();
+        for (DeliveryEvent row : events) {
+            TrackingEvent event = new TrackingEvent();
+            event.setTime(row.time().atZone(BUSINESS_ZONE).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+            event.setStatus(row.status());
+            event.setLocation(row.location());
+            event.setPostcode(row.postcode());
+            event.setStatusCode(row.statusCode());
+            event.setCurrent(tracking.getEvents().isEmpty());
+            tracking.getEvents().add(event);
+            if (row.recordedAt().isAfter(lastUpdated)) lastUpdated = row.recordedAt();
+        }
+        tracking.setLastUpdated(lastUpdated.toString());
+        return tracking;
     }
 
     private List<DocumentRequestItemResponse> reviewItems(String requestId, String userUuid) {

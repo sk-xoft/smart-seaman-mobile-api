@@ -15,6 +15,7 @@ import com.seaman.model.response.DocumentRenewalResubmitResponse;
 import com.seaman.model.response.DocumentRenewalStatusResponse;
 import com.seaman.model.response.PageDocumentRenewalResponse;
 import com.seaman.model.response.DocumentRenewalTimelineResponse;
+import com.seaman.model.response.DocumentRenewalTimelineStatusResponse;
 import com.seaman.model.response.DocumentRenewalStageResponse;
 import com.seaman.model.response.DocumentRenewalDetailResponse;
 import com.seaman.model.response.DocumentRenewalDetailItemResponse;
@@ -46,6 +47,31 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class DocumentRenewalControllerTest {
+    @Test
+    void deliveredTimelineIncludesParcelHistoryUnderTrackingEvents() {
+        var timeline = mock(DocumentRenewalTimelineService.class);
+        var controller = new DocumentRenewalController(mock(DocumentRenewalService.class),
+                mock(MessageCodeService.class), mock(DocumentRenewalCreateService.class),
+                mock(DocumentRenewalItemFileService.class), mock(DocumentRenewalResubmitService.class),
+                mock(DocumentRenewalListService.class), timeline, mock(DocumentRenewalStageService.class),
+                mock(DocumentRenewalDetailService.class), mock(DocumentRenewalPaymentService.class),
+                mock(DocumentRenewalMobileService.class), mock(DocumentRenewalDeleteService.class),
+                mock(DocumentRenewalHardDeleteService.class));
+        var data = new DocumentRenewalTimelineStatusResponse();
+        var event = new DocumentRenewalTimelineStatusResponse.TrackingEvent();
+        event.setStatus("Delivered");
+        event.setCurrent(true);
+        data.setTracking(new DocumentRenewalTimelineStatusResponse.Tracking());
+        data.getTracking().getEvents().add(event);
+        when(timeline.timelineStatus("261200024", "DELIVERED")).thenReturn(data);
+
+        var response = controller.timelineStatus(mock(HttpServletRequest.class), "261200024", "DELIVERED");
+        var json = new tools.jackson.databind.ObjectMapper().valueToTree(response.getBody());
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("Delivered", json.at("/data/tracking/events/0/status").asString());
+        assertEquals(true, json.at("/data/tracking/events/0/current").asBoolean());
+    }
+
     @Test
     void statusesDelegatesToService() {
         DocumentRenewalService renewal = mock(DocumentRenewalService.class);

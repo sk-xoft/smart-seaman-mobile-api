@@ -2118,7 +2118,8 @@ curl --request GET \
 Status: [x] Implementation and focused tests complete.
 
 `GET /v1/document-renewals/{requestNo}/timeline/{documentMobileStatusCode}/status`
-requires `Authorization: Bearer ${access_token}`. No query parameters or request
+requires `Authorization: Bearer ${access_token}` and nonblank `Accept-Language`,
+`devicemodel`, and `correlationid` headers. No query parameters or request
 body. Request number is trimmed, uppercased, at most 20 characters and accepts
 letters, digits, underscore and hyphen. Mobile status is trimmed and uppercased,
 and accepts DOCUMENT_REVIEW, MARINE_DEPARTMENT_RESULT, DEPARTMENT_DOCUMENT_PICKUP,
@@ -2129,7 +2130,7 @@ the global technical error handling.
 
 The successful response has `code`, `description`, and `data` containing
 `requestNo`, `documentMobileStatusCode`, `timeline` (`date_time` in UTC RFC3339,
-`note` from the latest `note_mobile`), and `items`. Missing history returns two
+`note` from the latest `note_mobile`), and stage-specific fields. Missing history returns two
 empty timeline strings. DOCUMENT_REVIEW returns `DocumentRequestItemResponse`
 items with profile or request file metadata, batched by scope. Each item exposes `approveStatus` and
 `note` from `m_document_request_items` when non-null, separate from file
@@ -2143,28 +2144,49 @@ evaluate in order:
 
 Only DOCUMENT_REVIEW returns `data.isPassed`, true only when all items are
 COMPLETE. A failed review returns HTTP 200 with false and item details.
-This GET does not change the request status. Other stages have empty items.
-DELIVERED includes
-`trackingNo` and `tracking` (status, provider, events, lastUpdated), optionally
-calling Thailand Post when `THAILAND_POST_TOKEN_KEY` is configured; base URL
-can be supplied using `THAILAND_POST_API_URL`. Provider errors return UNAVAILABLE.
+This GET does not change the request status. DELIVERED omits `data.items` even
+when tracking history is empty. All other stages except DOCUMENT_REVIEW return `items: []`.
+For DELIVERED, `data.trackingNo` comes from the active authenticated owner's
+`m_delivery` row. The API reads `m_delivery_transaction` for that delivery ID
+and its current trimmed tracking number. It returns stored events in
+`data.tracking.events` without calling Thailand Post when history exists.
+The latest document note in `data.timeline` remains separate.
+
+- Stored history returns `tracking.status = AVAILABLE` and `provider = Thailand Post`.
+- Events are ordered by `status_date DESC, id DESC`. Only the first is `current`.
+  Each event contains `time` (Bangkok RFC3339, e.g. `2026-12-21T10:00:00+07:00`),
+  `status` from `status_description`, `statusCode`, `location`, `postcode` and `current`.
+  `lastUpdated` is the latest `created_at` in UTC across the matching rows.
+- Missing, blank or zero tracking numbers return `NO_TRACKING_NUMBER` and an empty
+  event list. With a number but no matching history, the existing Thailand Post
+  lookup uses `THAILAND_POST_TOKEN_KEY` and optional `THAILAND_POST_API_URL`.
+  Missing credentials yield `NOT_CONFIGURED`, provider errors yield `UNAVAILABLE`.
+  SQL errors follow the global technical error handler (HTTP 500 MA00013).
+- The existing BOS table `m_delivery_transaction` must be present. This read
+  operation does not write tracking data or change the schema.
+
 Transaction history exposes only mobile notes. Historical NULL transaction notes appear empty. New Java
 transactions persist channel-specific notes for draft, payment, resubmit and cancel.
 
 ```bash
 curl --request GET \
-  --url "${base_url}/v1/document-renewals/${request_no}/timeline/DOCUMENT_REVIEW/status" \
-  --header "Authorization: Bearer ${access_token}"
+  --url "${base_url}/v1/document-renewals/${request_no}/timeline/DELIVERED/status" \
+  --header "Authorization: Bearer ${access_token}" \
+  --header "Accept-Language: TH" \
+  --header "devicemodel: mobile" \
+  --header "correlationid: timeline-delivered-001"
 ```
 
 Apply `script/90_19_migrate_document_transaction_channel_notes.sql` only if Go
 migration 004 or equivalent columns have not already been applied. Fresh schema
 includes both columns. User executes database scripts.
 
-Verification on 2026-12-30 with JDK 17 passed all 22 tests (12 service, 10 repository)
-with no failures, errors or skips, including mixed approvals and owner-scoped SQL.
+Verification on 2027-01-02 with JDK 25 passed all 44 focused tests (17 controller,
+15 service, 12 repository) with no failures, errors or skips. Coverage includes
+stored events, provider fallback and H2 checks for ownership, inactive requests,
+previous tracking numbers and ordering.
 
-`./mvnw test -Dtest=DocumentRenewalTimelineServiceTest,DocumentRenewalFoundationRepositoryTest`
+`./mvnw test -Dtest=DocumentRenewalControllerTest,DocumentRenewalTimelineServiceTest,DocumentRenewalFoundationRepositoryTest`
 
 ## Remaining Work
 

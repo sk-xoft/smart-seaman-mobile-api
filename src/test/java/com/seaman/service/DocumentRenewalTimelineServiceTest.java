@@ -1,6 +1,9 @@
 package com.seaman.service;
 
 import com.seaman.constant.AppSys;
+import com.seaman.entity.DeliveryEntity;
+import com.seaman.model.response.DocumentRenewalTimelineStatusResponse.Tracking;
+import com.seaman.repository.DocumentRenewalFoundationRepository.DeliveryEvent;
 import com.seaman.entity.DocumentRenewalRequestEntity;
 import com.seaman.entity.DocumentRenewalTransactionEntity;
 import com.seaman.entity.UsersEntity;
@@ -14,6 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Instant;
+import java.util.List;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Collections;
@@ -37,6 +42,72 @@ class DocumentRenewalTimelineServiceTest {
         user.setMobileUuid("user-uuid");
         lenient().when(request.getAttribute("userObject")).thenReturn(user);
         lenient().when(request.getAttribute(AppSys.LANGUAGE)).thenReturn("TH");
+    }
+
+    private void ownedDelivery(String trackingNo) {
+        var owned = new DocumentRenewalRequestEntity();
+        owned.setId("request-id");
+        owned.setRequestNo("261200024");
+        when(repository.findOwnedRequestByNo("261200024", "user-uuid")).thenReturn(owned);
+        var delivery = new DeliveryEntity();
+        delivery.setId("delivery-id");
+        delivery.setTrackingNo(trackingNo);
+        when(repository.findOwnedDeliveries("request-id", "user-uuid")).thenReturn(List.of(delivery));
+    }
+
+    @Test
+    void deliveredUsesStoredEventsAndMostRecentImportTimeWithoutProviderCall() {
+        ownedDelivery(" ABC ");
+        when(repository.findOwnedDeliveryEvents("request-id", "user-uuid", "delivery-id", "ABC"))
+                .thenReturn(List.of(
+                        new DeliveryEvent(LocalDateTime.parse("2026-12-21T10:00:00"), "Delivered",
+                                "Bangkok", "10100", "501", Instant.parse("2026-12-21T03:10:00Z")),
+                        new DeliveryEvent(LocalDateTime.parse("2026-12-20T08:00:00"), "Accepted",
+                                "Phuket", "83000", "101", Instant.parse("2026-12-21T04:00:00Z"))));
+
+        var response = service.timelineStatus("261200024", "DELIVERED");
+        assertFalse(new tools.jackson.databind.ObjectMapper().valueToTree(response).has("items"));
+        assertEquals("ABC", response.getTrackingNo());
+        var tracking = response.getTracking();
+        assertEquals("AVAILABLE", tracking.getStatus());
+        assertEquals("2026-12-21T04:00:00Z", tracking.getLastUpdated());
+        assertEquals(2, tracking.getEvents().size());
+        var latest = tracking.getEvents().getFirst();
+        assertEquals("2026-12-21T10:00:00+07:00", latest.getTime());
+        assertEquals("Delivered", latest.getStatus());
+        assertEquals("501", latest.getStatusCode());
+        assertEquals("10100", latest.getPostcode());
+        assertEquals("Bangkok", latest.getLocation());
+        assertTrue(latest.isCurrent());
+        assertFalse(tracking.getEvents().getLast().isCurrent());
+        verifyNoInteractions(trackingService);
+    }
+
+    @Test
+    void deliveredFallsBackToProviderForEmptyHistory() {
+        ownedDelivery(" ABC ");
+        var live = new Tracking();
+        live.setStatus("NOT_CONFIGURED");
+        when(trackingService.track("ABC")).thenReturn(live);
+        var response = service.timelineStatus("261200024", "DELIVERED");
+        assertNull(response.getItems());
+        assertSame(live, response.getTracking());
+        verify(repository).findOwnedDeliveryEvents("request-id", "user-uuid", "delivery-id", "ABC");
+    }
+
+    @Test
+    void deliveredWithoutDeliveryKeepsNoTrackingNumberResponse() {
+        var owned = new DocumentRenewalRequestEntity();
+        owned.setId("request-id");
+        when(repository.findOwnedRequestByNo("261200024", "user-uuid")).thenReturn(owned);
+        var empty = new Tracking();
+        empty.setStatus("NO_TRACKING_NUMBER");
+        when(trackingService.track("")).thenReturn(empty);
+        var response = service.timelineStatus("261200024", "DELIVERED");
+        assertNull(response.getItems());
+        assertEquals("", response.getTrackingNo());
+        assertSame(empty, response.getTracking());
+        verify(repository, never()).findOwnedDeliveryEvents(any(), any(), any(), any());
     }
 
     @Test

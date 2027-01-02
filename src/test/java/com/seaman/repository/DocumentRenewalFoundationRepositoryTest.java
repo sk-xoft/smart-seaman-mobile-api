@@ -8,6 +8,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -29,6 +31,44 @@ class DocumentRenewalFoundationRepositoryTest {
         template = mock(NamedParameterJdbcTemplate.class);
         repository = new DocumentRenewalFoundationRepository();
         ReflectionTestUtils.setField(repository, "template", template);
+    }
+
+    @Test
+    void deliveryHistoryRequiresActiveOwnerAndCurrentParcelAndOrdersTiesById() {
+        var db = new EmbeddedDatabaseBuilder().generateUniqueName(true)
+                .setType(EmbeddedDatabaseType.H2).build();
+        try {
+            var jdbc = new NamedParameterJdbcTemplate(db);
+            repository.template = jdbc;
+            var sql = jdbc.getJdbcOperations();
+            sql.execute("SET MODE MySQL");
+            sql.execute("CREATE TABLE m_document_request (id VARCHAR, mobile_user_uuid VARCHAR, is_active VARCHAR)");
+            sql.execute("CREATE TABLE m_delivery (id VARCHAR, request_id VARCHAR, tracking_no VARCHAR)");
+            sql.execute("""
+                    CREATE TABLE m_delivery_transaction (id INT, delivery_id VARCHAR, tracking_no VARCHAR,
+                        status_date TIMESTAMP, status_description VARCHAR, location VARCHAR, postcode VARCHAR,
+                        status_code VARCHAR, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)
+                    """);
+            sql.execute("INSERT INTO m_document_request VALUES ('r','owner','YES'), ('r2','owner','NO')");
+            sql.execute("INSERT INTO m_delivery VALUES ('d','r',' ABC '), ('d2','r2','ABC')");
+            sql.execute("""
+                    INSERT INTO m_delivery_transaction (id,delivery_id,tracking_no,status_date,status_description) VALUES
+                    (1,'d','ABC','2026-12-21 10:00:00','Out for delivery'),
+                    (2,'d','ABC','2026-12-21 10:00:00','Delivered'),
+                    (3,'d','ABC','2026-12-20 10:00:00','Accepted'),
+                    (4,'d','OLD','2026-12-22 10:00:00','Previous parcel'),
+                    (5,'d2','ABC','2026-12-23 10:00:00','Other delivery')
+                    """);
+            var events = repository.findOwnedDeliveryEvents("r", "owner", "d", "ABC");
+            assertEquals(java.util.List.of("Delivered", "Out for delivery", "Accepted"),
+                    events.stream().map(event -> event.status()).toList());
+            assertTrue(repository.findOwnedDeliveryEvents("r", "other", "d", "ABC").isEmpty());
+            assertTrue(repository.findOwnedDeliveryEvents("r", "owner", "d", "OLD").isEmpty());
+            assertTrue(repository.findOwnedDeliveryEvents("r2", "owner", "d2", "ABC").isEmpty());
+            assertTrue(repository.findOwnedDeliveryEvents("r2", "owner", "d", "ABC").isEmpty());
+        } finally {
+            db.shutdown();
+        }
     }
 
     @Test

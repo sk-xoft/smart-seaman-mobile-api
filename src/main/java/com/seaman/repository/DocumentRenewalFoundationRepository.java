@@ -14,6 +14,8 @@ import com.seaman.exception.BusinessException;
 import com.seaman.model.response.DocumentRequestItemResponse;
 import com.seaman.model.response.DocumentRequestItemFileResponse;
 import com.seaman.model.response.DocumentRenewalTimelineStatusResponse;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.HashMap;
@@ -483,6 +485,32 @@ public class DocumentRenewalFoundationRepository extends CommonRepository {
                         + "AND r.is_active = 'YES'",
                 ownedParameters(requestId, mobileUserUuid),
                 new BeanPropertyRowMapper<>(DeliveryEntity.class));
+    }
+
+    public record DeliveryEvent(LocalDateTime time, String status, String location,
+                                String postcode, String statusCode, Instant recordedAt) {}
+
+    public List<DeliveryEvent> findOwnedDeliveryEvents(String requestId, String mobileUserUuid,
+                                                       String deliveryId, String trackingNo) {
+        return template.query("""
+                SELECT mdt.status_date, mdt.status_description, mdt.location, mdt.postcode,
+                       mdt.status_code, UNIX_TIMESTAMP(mdt.created_at) AS recorded_at
+                FROM m_delivery_transaction mdt
+                WHERE mdt.delivery_id = :deliveryId AND mdt.tracking_no = :trackingNo
+                  AND EXISTS (
+                      SELECT 1 FROM m_delivery d
+                      JOIN m_document_request r ON r.id = d.request_id
+                      WHERE d.id = :deliveryId AND d.request_id = :requestId
+                        AND TRIM(d.tracking_no) = :trackingNo
+                        AND r.mobile_user_uuid = :mobileUserUuid AND r.is_active = 'YES'
+                  )
+                ORDER BY mdt.status_date DESC, mdt.id DESC
+                """, ownedParameters(requestId, mobileUserUuid)
+                .addValue("deliveryId", deliveryId).addValue("trackingNo", trackingNo),
+                (rs, index) -> new DeliveryEvent(rs.getObject("status_date", LocalDateTime.class),
+                        rs.getString("status_description"), rs.getString("location"),
+                        rs.getString("postcode"), rs.getString("status_code"),
+                        Instant.ofEpochSecond(rs.getLong("recorded_at"))));
     }
 
     private MapSqlParameterSource ownedParameters(String requestId, String mobileUserUuid) {
