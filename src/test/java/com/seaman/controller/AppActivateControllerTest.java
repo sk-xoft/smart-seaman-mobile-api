@@ -18,7 +18,7 @@ class AppActivateControllerTest {
 
         ResponseEntity<String> response = controller.getRadarData();
 
-        assertEquals(200, response.getStatusCodeValue());
+        assertEquals(200, response.getStatusCode().value());
         assertEquals(MediaType.APPLICATION_JSON, response.getHeaders().getContentType());
         assertNotNull(response.getBody());
         assertTrue(response.getBody().contains("relation"));
@@ -31,7 +31,7 @@ class AppActivateControllerTest {
 
         ResponseEntity<String> response = controller.getRenderDataIos();
 
-        assertEquals(200, response.getStatusCodeValue());
+        assertEquals(200, response.getStatusCode().value());
         assertEquals(MediaType.APPLICATION_JSON, response.getHeaders().getContentType());
         assertNotNull(response.getBody());
         assertTrue(response.getBody().contains("applinks"));

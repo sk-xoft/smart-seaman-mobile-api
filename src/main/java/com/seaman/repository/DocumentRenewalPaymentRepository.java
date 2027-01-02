@@ -1,7 +1,7 @@
 package com.seaman.repository;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.seaman.constant.AppStatus;
 import com.seaman.entity.PaymentTransactionEntity;
 import com.seaman.exception.BusinessException;

@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
@@ -130,7 +130,7 @@ public class DocumentRenewalPaymentService {
             fields.put("idempotencyKey", orEmpty(key));
             fields.put("returnUri", orEmpty(input.getReturnUri()));
             fields.put("platformType", orEmpty(input.getPlatformType()));
-            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(fields)
+            return new tools.jackson.databind.ObjectMapper().writeValueAsString(fields)
                     .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
                     .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
         } catch (Exception ex) {
@@ -156,7 +156,7 @@ public class DocumentRenewalPaymentService {
         String expected = existing.getInputFingerprint();
         if (expected == null || expected.isEmpty()) {
             try {
-                DocumentRenewalPaymentRequest stored = new com.fasterxml.jackson.databind.ObjectMapper()
+                DocumentRenewalPaymentRequest stored = new tools.jackson.databind.ObjectMapper()
                         .readValue(existing.getInputJson(), DocumentRenewalPaymentRequest.class);
                 expected = fingerprint(stored);
             } catch (Exception ex) {
@@ -169,7 +169,7 @@ public class DocumentRenewalPaymentService {
     }
 
     private String chargeJson(PaymentTransactionEntity payment, OmiseChargeResponse charge) {
-        com.fasterxml.jackson.databind.node.ObjectNode data = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        tools.jackson.databind.node.ObjectNode data = new tools.jackson.databind.ObjectMapper().createObjectNode();
         data.put("id", charge.getId());
         data.put("ref_id", payment.getProviderReference());
         data.put("request_no", payment.getRequestNo());
@@ -240,7 +240,7 @@ public class DocumentRenewalPaymentService {
                 if (!sent) {
                     return paymentRepository.readPayment(latest.getId());
                 }
-                DocumentRenewalPaymentRequest input = new com.fasterxml.jackson.databind.ObjectMapper()
+                DocumentRenewalPaymentRequest input = new tools.jackson.databind.ObjectMapper()
                         .readValue(latest.getInputJson(), DocumentRenewalPaymentRequest.class);
                 return applyCharge(latest, omiseClient.createCharge(latest.getAmount(), latest.getRequestNo(), input, latest.getProviderReference()));
             }

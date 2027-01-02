@@ -1,9 +1,9 @@
 package com.seaman.model.request;
 
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import com.seaman.validate.StringOnlyDeserializer;
 import lombok.Data;
-import javax.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotBlank;
 
 @Data
 public class ForgotPasswordRequest {

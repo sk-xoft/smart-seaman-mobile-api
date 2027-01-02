@@ -66,7 +66,7 @@ public class ExternalApiUtils {
         } catch (Exception ex) {
 
             HttpStatusCodeException httpStatusCodeException = (HttpStatusCodeException) ex;
-            int statusCode = httpStatusCodeException.getRawStatusCode();
+            int statusCode = httpStatusCodeException.getStatusCode().value();
 
             log.error(TEMPLATE_LOG_RESPONSE_EXCEPTION, url, statusCode, ex.getMessage());
             throw ex;

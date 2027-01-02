@@ -1,13 +1,14 @@
 # Smart Seaman Mobile API
 
-Spring Boot 2.6.2 REST API backend for the Smart Seaman mobile application.
+Spring Boot 4.2.1 REST API backend for the Smart Seaman mobile application.
 
 ---
 
 ## Prerequisites
 
-- Java 25+
-- Maven 3.6+ (or use included `./mvnw`)
+- JDK 25 with `JAVA_HOME` pointing to that JDK
+- Use the included Maven wrapper `./mvnw` (Maven 3.9.9)
+- `JWT_SECRET` must be Base64-encoded and decode to at least 32 bytes for HS256. Keep the existing key if it meets this requirement. Rotating it invalidates existing tokens.
 - MySQL 8.0+ (for local DB option)
 - Docker (for container deployment)
 
@@ -52,7 +53,7 @@ Swagger UI: `http://localhost:8080/smart-seaman-swagger`
 
 ### Docker with automatic reload
 
-Run `./run-local.sh` with Docker running. It uses Java 17 (matching `pom.xml`),
+Run `./run-local.sh` with Docker running. It uses Java 25 (matching `pom.xml`),
 mounts `src/` and `pom.xml`, and exposes the API at `http://localhost:30000`.
 The default config directory is `../config/mobile-api/non-prod`, containing
 `.env` and `smart-seaman-firebase.json`. Override it when needed:
@@ -236,7 +237,7 @@ docker rm smart-seaman-mobile-api
 ```bash
 
 sudo apt update
-sudo apt install -y openjdk-17-jdk
+sudo apt install -y openjdk-25-jdk
 
 ```
 
@@ -245,7 +246,7 @@ sudo apt install -y openjdk-17-jdk
 ls -la /usr/lib/jvm/
 ```
 
-จากนั้นเลือก Java 17 เป็นค่าเริ่มต้น:
+จากนั้นเลือก Java 25 เป็นค่าเริ่มต้น:
 ```bash
 sudo update-alternatives --config java
 sudo update-alternatives --config javac
@@ -258,7 +259,7 @@ ls -la /usr/lib/jvm/
 
 เพิ่มลงใน ~/.bashrc:
 ```bash
-echo 'export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64' >> ~/.bashrc
+echo 'export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64' >> ~/.bashrc
 echo 'export PATH=$JAVA_HOME/bin:$PATH' >> ~/.bashrc
 source ~/.bashrc
 ```

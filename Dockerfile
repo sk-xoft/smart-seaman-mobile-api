@@ -1,6 +1,5 @@
 # Use official base image of Java Runtime
-#FROM openjdk:17-slim-buster
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:25-jre
 
 RUN apt-get update
 

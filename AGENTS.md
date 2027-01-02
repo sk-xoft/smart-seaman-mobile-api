@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Use JDK 17 and the Maven wrapper from the repository root. The compiler release in `pom.xml` and the Docker runtime both target Java 17.
+Use JDK 25 and the Maven wrapper from the repository root. The compiler release in `pom.xml` and the Docker runtime both target Java 25.
 
 ## Build & Run Commands
 
@@ -42,7 +42,7 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
 
 ## Architecture Overview
 
-Spring Boot 2.6.2 REST API for maritime training, certification, document renewal and payments. Authentication uses stateless JWTs.
+Spring Boot 4.2.1 REST API for maritime training, certification, document renewal and payments. Authentication uses stateless JWTs.
 
 **Layer structure** under `src/main/java/com/seaman/`:
 

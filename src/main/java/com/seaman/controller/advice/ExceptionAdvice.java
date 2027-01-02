@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -83,7 +83,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
         return this.handleExceptionResponse(code, renewMsg.trim(), ex.getStatus(), ex.getData());
     }
 
-    private ResponseEntity<Object> handleExceptionResponse(String errorCode, String errorMessage, HttpStatus status, Object data) {
+    private ResponseEntity<Object> handleExceptionResponse(String errorCode, String errorMessage, HttpStatusCode status, Object data) {
         ExceptionResponse response = new ExceptionResponse();
         response.setCode(errorCode);
         response.setDescription(errorMessage);
@@ -103,7 +103,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(status).headers(headers).body(response);
     }
 
-    private Object redactResponseData(HttpStatus status, Object data) {
+    private Object redactResponseData(HttpStatusCode status, Object data) {
         if (data == null) {
             return null;
         }
@@ -114,7 +114,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleHttpRequestMethodNotSupported(HttpRequestMethodNotSupportedException ex, HttpHeaders headers, HttpStatus status, WebRequest request) {
+    protected ResponseEntity<Object> handleHttpRequestMethodNotSupported(HttpRequestMethodNotSupportedException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 
         pageNotFoundLogger.warn(ex.getMessage());
         Set<HttpMethod> supportedMethods = ex.getSupportedHttpMethods();
@@ -130,7 +130,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleMissingServletRequestParameter(MissingServletRequestParameterException ex, HttpHeaders headers, HttpStatus status, WebRequest request) {
+    protected ResponseEntity<Object> handleMissingServletRequestParameter(MissingServletRequestParameterException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 
 //        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
         String lang  =  "TH";
@@ -147,7 +147,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatus status, WebRequest request) {
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 
 //        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
         String lang  =  "TH";
@@ -163,7 +163,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatus status, WebRequest request){
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request){
 
 //        String lang = request.getHeader(AppSys.LANGUAGE);
         String lang  =  "TH";

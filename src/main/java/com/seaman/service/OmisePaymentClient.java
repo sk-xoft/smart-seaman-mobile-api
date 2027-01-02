@@ -1,7 +1,7 @@
 package com.seaman.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.seaman.constant.AppStatus;
 import com.seaman.exception.BusinessException;
 import com.seaman.model.external.response.OmiseChargeResponse;
@@ -69,7 +69,7 @@ public class OmisePaymentClient {
         return secretKey != null && !secretKey.trim().isEmpty();
     }
 
-    @javax.annotation.PostConstruct
+    @jakarta.annotation.PostConstruct
     void validateConfiguration() {
         if (!hasSecretKey()) {
             return;
@@ -148,13 +148,13 @@ public class OmisePaymentClient {
             authUnavailableUntil = 0;
             return mapCharge(response);
         } catch (HttpStatusCodeException ex) {
-            if (ex.getRawStatusCode() == 401 || ex.getRawStatusCode() == 403) {
+            if (ex.getStatusCode().value() == 401 || ex.getStatusCode().value() == 403) {
                 authUnavailableUntil = System.currentTimeMillis() + 30000;
                 checkAvailable();
             }
             String errorCode = omiseErrorCode(ex);
             log.warn("Omise create charge failed: url={}, requestNo={}, status={}, code={}, message={}, responseBody={}",
-                    url, requestNo, ex.getRawStatusCode(), errorCode, omiseErrorMessage(ex),
+                    url, requestNo, ex.getStatusCode().value(), errorCode, omiseErrorMessage(ex),
                     safeResponseBody(ex));
             throw new BusinessException(AppStatus.EXCEPTION_TECHNICAL,
                     omiseHttpErrorMessage("createCharge", ex, errorCode));
@@ -201,7 +201,7 @@ public class OmisePaymentClient {
                         createdAt.toInstant().plusSeconds(300).toString(), offset).getBody();
                 authUnavailableUntil = 0;
             } catch (HttpStatusCodeException ex) {
-                if (ex.getRawStatusCode() == 401 || ex.getRawStatusCode() == 403) {
+                if (ex.getStatusCode().value() == 401 || ex.getStatusCode().value() == 403) {
                     authUnavailableUntil = System.currentTimeMillis() + 30000;
                     checkAvailable();
                 }
@@ -238,18 +238,18 @@ public class OmisePaymentClient {
                     JsonNode.class);
             JsonNode body = response.getBody();
             log.info("Omise retrieve charge response: chargeId={}, httpStatus={}, status={}, livemode={}, body={}",
-                    chargeId, response.getStatusCodeValue(), text(body, "status"), bool(body, "livemode"),
+                    chargeId, response.getStatusCode().value(), text(body, "status"), bool(body, "livemode"),
                     safeJson(body));
             authUnavailableUntil = 0;
             return mapCharge(body);
         } catch (HttpStatusCodeException ex) {
-            if (ex.getRawStatusCode() == 401 || ex.getRawStatusCode() == 403) {
+            if (ex.getStatusCode().value() == 401 || ex.getStatusCode().value() == 403) {
                 authUnavailableUntil = System.currentTimeMillis() + 30000;
                 checkAvailable();
             }
             String errorCode = omiseErrorCode(ex);
             log.warn("Omise retrieve charge failed: url={}, chargeId={}, status={}, code={}, message={}, responseBody={}",
-                    url, chargeId, ex.getRawStatusCode(), errorCode, omiseErrorMessage(ex),
+                    url, chargeId, ex.getStatusCode().value(), errorCode, omiseErrorMessage(ex),
                     safeResponseBody(ex));
             throw new BusinessException(AppStatus.EXCEPTION_TECHNICAL,
                     omiseHttpErrorMessage("retrieveCharge", ex, errorCode));
@@ -329,7 +329,7 @@ public class OmisePaymentClient {
     private HttpHeaders safeHeaders(HttpHeaders headers) {
         HttpHeaders safe = new HttpHeaders();
         safe.putAll(headers);
-        if (safe.containsKey(HttpHeaders.AUTHORIZATION)) {
+        if (safe.containsHeader(HttpHeaders.AUTHORIZATION)) {
             safe.set(HttpHeaders.AUTHORIZATION, "Basic ***");
         }
         return safe;
@@ -359,7 +359,7 @@ public class OmisePaymentClient {
         StringBuilder message = new StringBuilder("omise.")
                 .append(operation)
                 .append(":")
-                .append(ex.getRawStatusCode());
+                .append(ex.getStatusCode().value());
         if (errorCode != null) {
             message.append(":").append(errorCode);
         }

@@ -515,8 +515,9 @@ Acceptance criteria:
 - เรียงผลลัพธ์ด้วย `DOCUMENT_SEQ`
 
 Evidence when done:
+- Integration test: `SmartSeamanBosApiApplicationTests` ตรวจ JWT และสถานะเอกสารของผู้ใช้สองคนด้วย H2 บน Java 25
 - Test classes: `DocumentRepositoryTest`, `DocumentRenewalServiceTest`
-- Latest focused result (2027-01-02, JDK 17): `./mvnw test -Dtest=DocumentRepositoryTest,DocumentRenewalServiceTest` passed, `Tests run: 11, Failures: 0, Errors: 0, Skipped: 0`
+- Latest focused result (2027-01-02, JDK 25): `./mvnw test -Dtest=DocumentRepositoryTest,DocumentRenewalServiceTest,SmartSeamanBosApiApplicationTests` passed, `Tests run: 14, Failures: 0, Errors: 0, Skipped: 0`
 - API example: `GET /v1/document-renewals`
 
 ```bash

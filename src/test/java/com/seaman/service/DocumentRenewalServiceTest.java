@@ -13,7 +13,7 @@ import com.seaman.repository.DocumentRepository;
 import com.seaman.repository.DocumentRenewalRepository;
 import org.junit.jupiter.api.Test;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;

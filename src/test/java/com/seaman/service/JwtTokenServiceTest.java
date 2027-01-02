@@ -3,7 +3,6 @@ package com.seaman.service;
 import com.seaman.constant.AppStatus;
 import com.seaman.exception.BusinessException;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -78,10 +77,10 @@ class JwtTokenServiceTest {
     @Test
     void parseClaimsThrowsBusinessExceptionForExpiredToken() {
         String expiredToken = Jwts.builder()
-                .setSubject("crew@example.com")
-                .setIssuedAt(new Date(System.currentTimeMillis() - 60_000))
-                .setExpiration(new Date(System.currentTimeMillis() - 30_000))
-                .signWith(SignatureAlgorithm.HS256, secretKey)
+                .subject("crew@example.com")
+                .issuedAt(new Date(System.currentTimeMillis() - 60_000))
+                .expiration(new Date(System.currentTimeMillis() - 30_000))
+                .signWith(secretKey, Jwts.SIG.HS256)
                 .compact();
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.parseClaims(expiredToken));

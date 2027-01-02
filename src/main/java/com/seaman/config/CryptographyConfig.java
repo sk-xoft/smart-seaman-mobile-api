@@ -23,7 +23,7 @@ public class CryptographyConfig {
 
     @Bean(name = "jwtSecretKey")
     public SecretKey jwtSecretKey() {
-        return new SecretKeySpec(Base64.getDecoder().decode(encryptJwtSecretKey), "AES");
+        return new SecretKeySpec(Base64.getDecoder().decode(encryptJwtSecretKey), "HmacSHA256");
     }
 
 }

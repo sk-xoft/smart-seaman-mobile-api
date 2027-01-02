@@ -1,6 +1,6 @@
 package com.seaman.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.seaman.constant.DocumentRenewalStatus;
 import com.seaman.entity.DocumentRenewalRequestEntity;
 import com.seaman.entity.PaymentTransactionEntity;
@@ -13,7 +13,7 @@ import com.seaman.repository.DocumentRenewalFoundationRepository;
 import com.seaman.repository.DocumentRenewalPaymentRepository;
 import org.junit.jupiter.api.Test;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.util.Date;
 
@@ -172,7 +172,7 @@ class DocumentRenewalPaymentServiceTest {
         DocumentRenewalPaymentResponse response = service.status(requestId, transactionId);
         assertEquals("COMPLETE", response.getNextAction());
         assertEquals("1970-01-01T00:00:01Z", response.getExpiresAt());
-        com.fasterxml.jackson.databind.JsonNode json = new ObjectMapper().valueToTree(response);
+        tools.jackson.databind.JsonNode json = new ObjectMapper().valueToTree(response);
         assertEquals(false, json.has("providerSourceId"));
         assertEquals(false, json.has("paidAt"));
         assertEquals(false, json.has("returnUri"));

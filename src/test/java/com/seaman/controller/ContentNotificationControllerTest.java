@@ -14,7 +14,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -142,7 +142,7 @@ class ContentNotificationControllerTest {
 
         OmiseWebhookService webhook = mock(OmiseWebhookService.class);
         OmiseWebhookController webhookController = new OmiseWebhookController(webhook);
-        assertEquals(200, webhookController.omise("{}", "sig", "ts").getStatusCodeValue());
+        assertEquals(200, webhookController.omise("{}", "sig", "ts").getStatusCode().value());
         verify(webhook).handle("{}", "sig", "ts");
     }
 }

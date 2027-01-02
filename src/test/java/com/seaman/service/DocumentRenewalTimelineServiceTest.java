@@ -13,7 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Collections;
@@ -74,7 +74,7 @@ class DocumentRenewalTimelineServiceTest {
         assertEquals("COMPLETE", response.getItems().get(1).getDocumentStatus());
         assertEquals("sea-service.pdf", response.getItems().get(1).getFilePath());
         assertEquals(1, response.getItems().get(1).getFileUploaded());
-        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(response);
+        tools.jackson.databind.JsonNode json = new tools.jackson.databind.ObjectMapper().valueToTree(response);
         assertEquals("2026-10-31T10:30:00Z", json.path("timeline").path("date_time").asText());
         assertEquals(2, json.path("timeline").size());
         assertFalse(json.has("tracking"));
@@ -110,7 +110,7 @@ class DocumentRenewalTimelineServiceTest {
         var response = service.timelineStatus("260700001", "DOCUMENT_REVIEW");
         assertEquals("PASS".equals(approval), response.getIsPassed());
         assertEquals(expected, response.getItems().get(0).getDocumentStatus());
-        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(response);
+        tools.jackson.databind.JsonNode json = new tools.jackson.databind.ObjectMapper().valueToTree(response);
         assertEquals("Review note", json.at("/items/0/note").asText());
         assertEquals(approval, json.at("/items/0/approveStatus").asText(null));
     }

@@ -2,7 +2,7 @@ package com.seaman.entity;
 
 import lombok.Getter;
 import lombok.Setter;
-import org.jetbrains.annotations.NotNull;
+import org.jspecify.annotations.NonNull;
 
 @Setter
 @Getter
@@ -32,7 +32,7 @@ public class ListSchoolTrainingEntity implements Comparable<ListSchoolTrainingEn
     private String dateForCheck;
 
     @Override
-    public int compareTo(@NotNull ListSchoolTrainingEntity o) {
+    public int compareTo(@NonNull ListSchoolTrainingEntity o) {
         int var1 = Integer.parseInt(this.dateForCheck);
         int var2 = Integer.parseInt(o.getDateForCheck());
         return var1 - var2;

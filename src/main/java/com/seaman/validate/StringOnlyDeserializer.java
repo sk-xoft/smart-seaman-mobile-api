@@ -1,21 +1,20 @@
 package com.seaman.validate;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
 import com.seaman.constant.AppStatus;
 import com.seaman.exception.BusinessException;
-import java.io.IOException;
 
-public class StringOnlyDeserializer extends JsonDeserializer<String> {
+public class StringOnlyDeserializer extends ValueDeserializer<String> {
 
     @Override
-    public String deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) throws IOException {
+    public String deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) {
 
         if("".equalsIgnoreCase(jsonParser.getValueAsString())) {
             throw new BusinessException(AppStatus.ATTRIBUTE_IS_REQUIRE, jsonParser.getValueAsString());
-        } else if (!JsonToken.VALUE_STRING.equals(jsonParser.getCurrentToken())) {
+        } else if (!JsonToken.VALUE_STRING.equals(jsonParser.currentToken())) {
             throw new BusinessException(AppStatus.ATTRIBUTE_IS_REQUIRE, jsonParser.getValueAsString());
         } else {
             return jsonParser.getValueAsString();

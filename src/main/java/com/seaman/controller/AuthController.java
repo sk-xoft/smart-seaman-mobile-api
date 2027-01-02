@@ -16,8 +16,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import javax.servlet.http.HttpServletRequest;
-import javax.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import static org.springframework.http.ResponseEntity.ok;
 
 @Tag(name = "Authentication", description = "ลงทะเบียน, เข้าสู่ระบบ, และจัดการ token")

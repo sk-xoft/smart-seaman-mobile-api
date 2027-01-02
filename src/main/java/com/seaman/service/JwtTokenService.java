@@ -40,11 +40,11 @@ public class JwtTokenService {
     //for retrieving any information from token we will need the secret key
     public Claims parseClaims(String token) {
         try {
-            return Jwts.parser().setSigningKey(jwtSecretKey).parseClaimsJws(token).getBody();
-        } catch (SignatureException | MalformedJwtException | UnsupportedJwtException | IllegalArgumentException ex) {
-            throw new BusinessException(AppStatus.JWT_SIGNATURE_INVALID, ex.getMessage());
+            return Jwts.parser().verifyWith(jwtSecretKey).build().parseSignedClaims(token).getPayload();
         } catch (ExpiredJwtException ex) {
             throw new BusinessException(AppStatus.JWT_EXPIRE, ex.getMessage());
+        } catch (JwtException | IllegalArgumentException ex) {
+            throw new BusinessException(AppStatus.JWT_SIGNATURE_INVALID, ex.getMessage());
         }
     }
 
@@ -77,19 +77,14 @@ public class JwtTokenService {
         return doGenerateToken(claims, username);
     }
 
-    //while creating the token -
-    //1. Define  claims of the token, like Issuer, Expiration, Subject, and the ID
-    //2. Sign the JWT using the HS512 algorithm and secret key.
-    //3. According to JWS Compact Serialization(https://tools.ietf.org/html/draft-ietf-jose-json-web-signature-41#section-3.1)
-    //   compaction of the JWT to a URL-safe string
     private String doGenerateToken(Map<String, Object> claims, String subject) {
 
-        return Jwts.builder().setClaims(claims)
-                .setSubject(subject)
-                .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() +  (30 * 60) * 1000)) // this must set up configuration.
-//                .setExpiration(new Date(System.currentTimeMillis() +  (1 * 1000))) // this must set up configuration.
-                .signWith(SignatureAlgorithm.HS256, jwtSecretKey)
+        Date issuedAt = new Date();
+        return Jwts.builder().claims(claims)
+                .subject(subject)
+                .issuedAt(issuedAt)
+                .expiration(Date.from(issuedAt.toInstant().plusSeconds(30 * 60)))
+                .signWith(jwtSecretKey, Jwts.SIG.HS256)
                 .compact();
     }
 

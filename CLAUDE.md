@@ -27,7 +27,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 docker build -t xoftspace/smart-seaman-mobile-api:0.2 .
 ```
 
-Java 17 (`pom.xml` `<java.version>`), Spring Boot 2.6.2, Maven. Root package is `com.seaman` (i.e. `src/main/java/com/seaman/...`), mirrored under `src/test/java/com/seaman/...`.
+Java 25 (`pom.xml` `<java.version>`), Spring Boot 4.2.1, Maven. Root package is `com.seaman` (i.e. `src/main/java/com/seaman/...`), mirrored under `src/test/java/com/seaman/...`.
 
 ## Architecture Overview
 
