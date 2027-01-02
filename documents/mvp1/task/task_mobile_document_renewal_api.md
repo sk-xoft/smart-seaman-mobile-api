@@ -492,7 +492,10 @@ Goal:
 Scope:
 - `GET /v1/document-renewals`
 - อ่าน `m_documents` ที่ `DOCUMENT_STATUS = 'A'` และ `DOCUMENT_RENEWAL_FLAG in ('Y', 'YES')`
-- `LEFT JOIN m_document_request` ด้วย `document_code`
+- ต้องส่ง `Authorization: Bearer ${access_token}` พร้อม `devicemodel`, `correlationid` และ `Accept-Language` ซึ่งต้องไม่ว่าง เลือก `EN` เพื่อรับชื่อภาษาอังกฤษ ค่าอื่นใช้ภาษาไทย
+- ไม่มี path/query parameters หรือ request body ระบบอ่าน `mobileUserUuid` จาก `userObject` ของผู้ใช้ที่ผ่านการยืนยันตัวตน
+- `LEFT JOIN m_document_request` ด้วย `document_code` และ `dr.mobile_user_uuid = :mobileUserUuid` ในเงื่อนไข `ON`
+- ถ้า service ไม่พบผู้ใช้หรือ UUID ว่าง จะคืนข้อผิดพลาด `MA00015` ก่อนเรียก repository หาก query ล้มเหลวจะคืน `MA00012`
 - `LEFT JOIN m_document_status` ด้วย `document_status_id` และกรอง `document_status_code not in ('DELIVERED', 'CANCELLED')` ใน join condition
 - คืน `documentCode`, `documentName`, `documentNameTh`, `documentMobileStatusCode`, `documentRenewalStatusNameTh`, `documentRenewalStatusNameEn` โดยเลือก `documentName` ตาม `Accept-Language`
 
@@ -507,18 +510,21 @@ Implementation checklist:
 
 Acceptance criteria:
 - endpoint คืนเฉพาะ active document master ที่เปิด renewal
+- ถ้ามีเฉพาะคำขอของผู้ใช้อื่น เอกสารยังแสดงโดยไม่มีสถานะคำขอ ผู้ใช้ที่มีหลายคำขอสำหรับเอกสารเดียวกันอาจเห็นหลายแถว
 - document ที่มี request สถานะ `DELIVERED` หรือ `CANCELLED` ยังอยู่ในผลลัพธ์ได้ เพราะ filter อยู่ใน `LEFT JOIN m_document_status`
 - เรียงผลลัพธ์ด้วย `DOCUMENT_SEQ`
 
 Evidence when done:
-- Test class: `DocumentRepositoryTest`
-- Latest focused result: `./mvnw test -Dtest=DocumentRepositoryTest,DocumentRenewalServiceTest` passed, `Tests run: 10, Failures: 0, Errors: 0, Skipped: 0`
+- Test classes: `DocumentRepositoryTest`, `DocumentRenewalServiceTest`
+- Latest focused result (2027-01-02, JDK 17): `./mvnw test -Dtest=DocumentRepositoryTest,DocumentRenewalServiceTest` passed, `Tests run: 11, Failures: 0, Errors: 0, Skipped: 0`
 - API example: `GET /v1/document-renewals`
 
 ```bash
 curl --request GET \
   --url "${base_url}/v1/document-renewals" \
   --header "Authorization: Bearer ${access_token}" \
+  --header "devicemodel: mobile" \
+  --header "correlationid: renewal-list-001" \
   --header "Accept-Language: TH"
 ```
 

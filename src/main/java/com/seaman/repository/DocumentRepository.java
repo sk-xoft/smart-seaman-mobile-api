@@ -53,7 +53,7 @@ public class DocumentRepository extends CommonRepository {
         return listAll;
     }
 
-    public List<DocumentEntity> findRenewalDocuments() {
+    public List<DocumentEntity> findRenewalDocuments(String mobileUserUuid) {
         List<DocumentEntity> listAll = null;
         StringBuilder sql = new StringBuilder();
         sql.append(" select d.document_code, d.DOCUMENT_NAME_TH, d.DOCUMENT_NAME_EN, ");
@@ -62,14 +62,15 @@ public class DocumentRepository extends CommonRepository {
         sql.append(" ds.name_en as document_renewal_status_name_en ");
         sql.append(" from m_documents d ");
         sql.append(" left join m_document_request dr on dr.document_code = d.DOCUMENT_CODE ");
+        sql.append(" and dr.mobile_user_uuid = :mobileUserUuid ");
         sql.append(" left join m_document_status ds on dr.document_status_id = ds.id ");
         sql.append(" and ds.document_status_code not in ('DELIVERED', 'CANCELLED') ");
-        sql.append(" where DOCUMENT_STATUS = 'A' ");
-        sql.append(" and DOCUMENT_RENEWAL_FLAG in ('Y', 'YES') ");
-        sql.append(" order by DOCUMENT_SEQ ");
+        sql.append(" where d.DOCUMENT_STATUS = 'A' ");
+        sql.append(" and d.DOCUMENT_RENEWAL_FLAG in ('Y', 'YES') ");
+        sql.append(" order by d.DOCUMENT_SEQ ");
 
         try {
-            listAll = template.query(sql.toString(), new MapSqlParameterSource(),
+            listAll = template.query(sql.toString(), new MapSqlParameterSource("mobileUserUuid", mobileUserUuid),
                     new BeanPropertyRowMapper<>(DocumentEntity.class));
         } catch (Exception ex) {
             log.error("{}", ex.getMessage());

@@ -4,6 +4,7 @@ import com.seaman.constant.AppSys;
 import com.seaman.entity.DocumentEntity;
 import com.seaman.entity.DocumentRenewalPriceEntity;
 import com.seaman.entity.DocumentRenewalStatusEntity;
+import com.seaman.entity.UsersEntity;
 import com.seaman.exception.BusinessException;
 import com.seaman.model.response.DocumentResponse;
 import com.seaman.model.response.DocumentRenewalPriceResponse;
@@ -113,7 +114,20 @@ class DocumentRenewalServiceTest {
     }
 
     @Test
+    void rejectsMissingOrBlankOwnerBeforeListingDocuments() {
+        assertThrows(BusinessException.class, service::documents);
+        UsersEntity user = new UsersEntity();
+        user.setMobileUuid(" ");
+        when(httpServletRequest.getAttribute("userObject")).thenReturn(user);
+        assertThrows(BusinessException.class, service::documents);
+        verifyNoInteractions(documentRepository);
+    }
+
+    @Test
     void listsRenewalDocumentsWithLocalizedName() {
+        UsersEntity user = new UsersEntity();
+        user.setMobileUuid("user-uuid");
+        when(httpServletRequest.getAttribute("userObject")).thenReturn(user);
         DocumentEntity entity = new DocumentEntity();
         entity.setDocumentCode("DOC001");
         entity.setDocumentNameEn("Passport");
@@ -122,7 +136,7 @@ class DocumentRenewalServiceTest {
         entity.setDocumentRenewalStatusNameTh("รอตรวจเอกสาร");
         entity.setDocumentRenewalStatusNameEn("Pending Document Review");
         when(httpServletRequest.getHeader(AppSys.HEADER_ACCEPT_LANGUAGE)).thenReturn(AppSys.LANG_EN);
-        when(documentRepository.findRenewalDocuments()).thenReturn(Collections.singletonList(entity));
+        when(documentRepository.findRenewalDocuments("user-uuid")).thenReturn(Collections.singletonList(entity));
 
         List<DocumentResponse> result = service.documents();
 

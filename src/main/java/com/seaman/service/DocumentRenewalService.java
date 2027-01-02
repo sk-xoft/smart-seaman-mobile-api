@@ -5,6 +5,7 @@ import com.seaman.constant.AppSys;
 import com.seaman.entity.DocumentEntity;
 import com.seaman.entity.DocumentRenewalPriceEntity;
 import com.seaman.entity.DocumentRenewalStatusEntity;
+import com.seaman.entity.UsersEntity;
 import com.seaman.exception.BusinessException;
 import com.seaman.model.response.DocumentResponse;
 import com.seaman.model.response.DocumentRenewalMobileStatusResponse;
@@ -33,7 +34,11 @@ public class DocumentRenewalService {
     }
 
     public List<DocumentResponse> documents() {
-        return documentRepository.findRenewalDocuments().stream()
+        UsersEntity user = (UsersEntity) httpServletRequest.getAttribute("userObject");
+        if (user == null || user.getMobileUuid() == null || user.getMobileUuid().trim().isEmpty()) {
+            throw new BusinessException(AppStatus.USERNAME_IS_NOT_FOUND_SECURITY_CONTEXT, "userObject");
+        }
+        return documentRepository.findRenewalDocuments(user.getMobileUuid()).stream()
                 .map(this::mapDocument)
                 .collect(Collectors.toList());
     }
