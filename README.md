@@ -129,6 +129,21 @@ scripts, rerun `./run-local.sh`. Stop development with
 
 ## Build & Run with Docker
 
+Both `deploy-non-prod.sh` and `deploy-prod.sh` build the JAR and Docker image
+before stopping the current container. To check packaging without deploying,
+run the following from the repository root.
+
+```bash
+bash scripts/package-java25.sh clean package
+```
+
+The script uses the Maven wrapper with JDK 25 from `JAVA_HOME`, common install
+locations or the current path. If no JDK 25 is available, it runs the wrapper
+in `eclipse-temurin:25-jdk` using the deployment user's UID, GID and Maven
+cache (`$HOME/.m2`). The first build requires access to Docker Hub and Maven
+Central. Set `JAVA_HOME` to a JDK 25 directory for a custom `MVN_CMD`, or
+unset `MVN_CMD` to allow the Docker fallback.
+
 ### 1. Build JAR
 
 ```bash
