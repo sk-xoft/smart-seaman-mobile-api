@@ -1959,8 +1959,10 @@ curl --request DELETE \
 
 ### MR-MOB-25: Get Renewal Stage Progress
 
-Go compatibility update (focused tests passed 2026-12-21). `GET /v1/document-renewals/{requestNo}/stage`
-requires bearer JWT; no query or body. The request owner and active flag are
+`GET /v1/document-renewals/{requestNo}/stage` requires bearer JWT and nonblank
+`Accept-Language`, `devicemodel` and `correlationid` headers. No query or body.
+The API trims and uppercases `requestNo` and accepts 1–20 letters (A–Z), digits,
+underscores or hyphens. The request owner and active flag are
 checked before status lookup. Invalid request numbers return HTTP 400 MA00005
 with description `requestNo`. Missing/inactive/unowned requests return HTTP 400
 MA00016 with description `data`. Empty current status code or incomplete master
@@ -1969,11 +1971,8 @@ ladder returns HTTP 400 MA00013 with description `documentRenewalStatus` or
 with description `Technical exception`. Nullable status names and CSS color are
 serialized as empty strings. Unmapped mobile status retains JSON null for step
 and mobileStatus. The returned request number comes from the owned database row.
-Existing five-stage ordering and state computation match Go. Updated focused
-checks in `DocumentRenewalStageServiceTest`; run
-`./mvnw test -Dtest=DocumentRenewalStageServiceTest,DocumentRenewalControllerTest`.
-User-run Surefire reports dated 2026-12-21 confirm 26 focused tests passed (StageServiceTest 10, DocumentRenewalControllerTest 16), with no failures, errors or skips. No database migration required for stage changes.
-
+When the current mobile status is `DELIVERED`, `currentStatus.step` remains 5
+and all five entries in `stages` return `DONE`. No database migration is required.
 
 Status: [x] Done
 Owner: Backend
@@ -2004,7 +2003,8 @@ Implementation checklist:
 Acceptance criteria:
 - `currentStatus` คือ current status ของ request (เหมือน `status` object ใน `detail` endpoint — `nameTh`/`nameEn`/`cssColor`/`step`/`mobileStatus`)
 - `stages` มีเสมอ 5 รายการ step 1-5 เรียงตามลำดับ ไม่ว่า current status จะอยู่ step ไหน
-- ถ้า current step อยู่ใน ladder: stage ที่ step น้อยกว่า current เป็น `DONE`, stage ที่ step เท่ากับ current เป็น `CURRENT`, ที่เหลือเป็น `PENDING`
+- ถ้า current step อยู่ในขั้น 1–4: stage ที่ step น้อยกว่า current เป็น `DONE`, stage ที่ step เท่ากับ current เป็น `CURRENT`, ที่เหลือเป็น `PENDING`
+- เมื่อถึง `DELIVERED` (ขั้น 5) ทุกขั้นเป็น `DONE` และไม่มีขั้นที่เป็น `CURRENT`
 - ถ้า current status ไม่อยู่บน ladder (`PAYMENT_PENDING`, `PENDING_APPLICANT_CORRECTION`, `CANCELLED` — `currentStatus.step == null`): ทุก stage เป็น `PENDING` และไม่มี stage ไหนเป็น `CURRENT` — client ต้องดู `currentStatus` เพื่อแสดง banner สถานะจริงแทน
 - ownership scope เดียวกับ endpoint อื่น: request ของ user อื่นหรือไม่พบ ต้องได้ `DATA_NOT_FOUND` และไม่ query ladder
 - ถ้า master data (`m_document_status`) ไม่ครบ 5 mobile step ต้องคืน HTTP 400 `MA00013` (fail loudly แทนที่จะคืน stepper ที่มีช่องขาด)
@@ -2012,8 +2012,8 @@ Acceptance criteria:
 Evidence when done:
 - Test class: `DocumentRenewalStageServiceTest`
 - Test class: `DocumentRenewalControllerTest` (เพิ่ม `stageDelegatesByRequestNumber`)
-- Latest focused result: `./mvnw test -Dtest=DocumentRenewalStageServiceTest,DocumentRenewalControllerTest` passed, `Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`
-- Full suite: `./mvnw test` passed, `Tests run: 368, Failures: 0, Errors: 0, Skipped: 0`
+- Latest focused result (2027-01-02, JDK 25): `./mvnw test -Dtest=DocumentRenewalStageServiceTest,DocumentRenewalControllerTest` passed, `Tests run: 28, Failures: 0, Errors: 0, Skipped: 0`
+- Full suite: `./mvnw test` passed, `Tests run: 444, Failures: 0, Errors: 0, Skipped: 0`
 - Files changed: `Routes`, `DocumentRenewalController`, `DocumentRenewalStageService`, `DocumentRenewalStageResponse`, `DocumentRenewalStageItemResponse`
 - API example: `GET /v1/document-renewals/{requestNo}/stage`
 
@@ -2054,6 +2054,8 @@ Response fields:
 curl --request GET \
   --url "${base_url}/v1/document-renewals/${request_no}/stage" \
   --header "Authorization: Bearer ${access_token}" \
+  --header "devicemodel: mobile" \
+  --header "correlationid: stage-001" \
   --header "Accept-Language: TH"
 ```
 

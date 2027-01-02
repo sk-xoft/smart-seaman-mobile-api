@@ -97,17 +97,28 @@ class DocumentRenewalStageServiceTest {
     }
 
     @Test
-    void marksAllEarlierStepsDoneWhenLastStepIsCurrent() {
+    void keepsDeliveredPendingWhileDelivering() {
+        when(foundationRepository.findOwnedRequestByNo("260700001", "user-uuid"))
+                .thenReturn(ownedRequest("DELIVERING", "จัดส่ง", "Delivering"));
+        when(renewalRepository.findActiveStatuses()).thenReturn(fullLadder());
+
+        var stages = service.stage("260700001").getStages();
+        assertEquals("CURRENT", stages.get(3).getState());
+        assertEquals("PENDING", stages.get(4).getState());
+    }
+
+    @Test
+    void marksAllFiveStepsDoneWhenDelivered() {
         when(foundationRepository.findOwnedRequestByNo("260700001", "user-uuid"))
                 .thenReturn(ownedRequest("DELIVERED", "จัดส่งสำเร็จ", "Delivered"));
         when(renewalRepository.findActiveStatuses()).thenReturn(fullLadder());
 
         DocumentRenewalStageResponse response = service.stage("260700001");
 
-        for (int i = 0; i < 4; i++) {
-            assertEquals("DONE", response.getStages().get(i).getState());
-        }
-        assertEquals("CURRENT", response.getStages().get(4).getState());
+        assertEquals(5, response.getCurrentStatus().getStep());
+        assertEquals(5, response.getStages().size());
+        assertEquals("DELIVERED", response.getStages().getLast().getDocumentMobileStatusCode());
+        response.getStages().forEach(stage -> assertEquals("DONE", stage.getState()));
     }
 
     @Test

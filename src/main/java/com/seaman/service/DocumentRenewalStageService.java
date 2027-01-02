@@ -26,7 +26,7 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class DocumentRenewalStageService {
-    private static final int LADDER_SIZE = 5;
+    private static final int DELIVERED_STEP = 5;
 
     private final DocumentRenewalFoundationRepository foundationRepository;
     private final DocumentRenewalRepository renewalRepository;
@@ -75,7 +75,7 @@ public class DocumentRenewalStageService {
             ladder.put(step, row);
         }
         List<DocumentRenewalStageItemResponse> result = new ArrayList<>();
-        for (int step = 1; step <= LADDER_SIZE; step++) {
+        for (int step = 1; step <= DELIVERED_STEP; step++) {
             DocumentRenewalStatusEntity row = ladder.get(step);
             if (row == null) {
                 throw new DocumentRenewalStageException(HttpStatus.BAD_REQUEST, AppStatus.EXCEPTION_TECHNICAL, "documentRenewalStageLadder");
@@ -99,7 +99,7 @@ public class DocumentRenewalStageService {
     private String state(int step, Integer currentStep) {
         if (currentStep == null) return "PENDING";
         if (step < currentStep) return "DONE";
-        if (step == currentStep) return "CURRENT";
+        if (step == currentStep) return step == DELIVERED_STEP ? "DONE" : "CURRENT";
         return "PENDING";
     }
 
@@ -141,7 +141,7 @@ public class DocumentRenewalStageService {
         if ("MARINE_DEPARTMENT_RESULT".equals(code)) return 2;
         if ("DEPARTMENT_DOCUMENT_PICKUP".equals(code)) return 3;
         if ("DELIVERING".equals(code)) return 4;
-        if ("DELIVERED".equals(code)) return 5;
+        if ("DELIVERED".equals(code)) return DELIVERED_STEP;
         return null;
     }
 
